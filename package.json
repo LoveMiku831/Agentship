@@ -1,0 +1,1 @@
+{"name":"agentship-starter","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs","check":"node --check app/greeting.mjs && node --check scripts/check-patch.mjs && npm test","dev":"python3 -m http.server 8080"},"engines":{"node":">=22"}}
