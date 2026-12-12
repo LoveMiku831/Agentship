@@ -7,9 +7,9 @@ on:
         description: Dispatcher job ID (reserved for Linear)
         type: string
       mode:
-        description: Mock and live modes; smoke requires explicit repository opt-in
+        description: Mock or budgeted live mode
         type: choice
-        options: [mock, live, smoke]
+        options: [mock, live]
         default: mock
       task:
         description: Product task title
@@ -41,6 +41,9 @@ jobs:
       claimed: ${{ steps.prepare.outputs.claimed }}
       plan: ${{ steps.plan.outputs.state }}
       plan_reason: ${{ steps.plan.outputs.reason }}
+      code_secret: ${{ steps.prepare.outputs.codeSecret }}
+      repair_secret: ${{ steps.prepare.outputs.repairSecret }}
+      escalation_secret: ${{ steps.prepare.outputs.escalationSecret }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -59,12 +62,11 @@ jobs:
           TASK_COMPLEXITY: ${{ inputs.complexity }}
           AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
           AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
-          AGENTSHIP_ALLOW_UNMETERED_SMOKE: ${{ vars.AGENTSHIP_ALLOW_UNMETERED_SMOKE }}
         run: node scripts/agent-run.mjs prepare "$RUNNER_TEMP/prepared"
       - id: plan
         if: steps.prepare.outputs.state == 'READY'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          MODEL_API_KEY: ${{ secrets[steps.prepare.outputs.planSecret] }}
           AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
           AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
         run: node scripts/agent-run.mjs plan "$RUNNER_TEMP/prepared"
@@ -84,7 +86,7 @@ jobs:
       stage: code
       attempt: 1
     secrets:
-      openai_key: ${{ secrets.OPENAI_API_KEY }}
+      model_key: ${{ secrets[needs.prepare.outputs.code_secret] }}
       AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   repair1:
     needs: [prepare, first]
@@ -98,7 +100,7 @@ jobs:
       attempt: 1
       previous: first
     secrets:
-      openai_key: ${{ secrets.OPENAI_API_KEY }}
+      model_key: ${{ secrets[needs.prepare.outputs.repair_secret] }}
       AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   repair2:
     needs: [prepare, repair1]
@@ -112,12 +114,12 @@ jobs:
       attempt: 2
       previous: repair1
     secrets:
-      openai_key: ${{ secrets.OPENAI_API_KEY }}
+      model_key: ${{ secrets[needs.prepare.outputs.escalation_secret] }}
       AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   publish:
     needs: [prepare, first, repair1, repair2]
     if: >-
-      !cancelled() && needs.prepare.outputs.mode != 'mock' &&
+      !cancelled() && github.ref == 'refs/heads/main' && needs.prepare.outputs.mode == 'live' &&
       (needs.first.outputs.status == 'PASS' || needs.repair1.outputs.status == 'PASS' || needs.repair2.outputs.status == 'PASS')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -152,7 +154,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CODER_MODEL: ${{ env.WINNER == 'first' && needs.first.outputs.model || env.WINNER == 'repair1' && needs.repair1.outputs.model || needs.repair2.outputs.model }}
-          UNMETERED: ${{ needs.prepare.outputs.mode == 'smoke' }}
+          CODER_PROVIDER: ${{ env.WINNER == 'first' && needs.first.outputs.provider || env.WINNER == 'repair1' && needs.repair1.outputs.provider || needs.repair2.outputs.provider }}
         run: node scripts/agent-run.mjs publish "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
   report:
     needs: [prepare, first, repair1, repair2, publish]
@@ -192,6 +194,8 @@ jobs:
             export RESULT_STATUS=NEEDS_REVIEW RESULT_ERROR=SENSITIVE_SCOPE
           elif [[ "$PLAN_STATE" == BLOCKED_BUDGET || "$AUTH_REASON" == BLOCKED_BUDGET ]]; then
             export RESULT_STATUS=BLOCKED_BUDGET RESULT_ERROR=BUDGET_LIMIT
+          elif [[ "$PLAN_REASON" =~ ^LINEAR_(NOT_READY|REVISION_CHANGED)$ || "$AUTH_REASON" =~ ^LINEAR_(NOT_READY|REVISION_CHANGED)$ ]]; then
+            export RESULT_STATUS=CANCELED RESULT_ERROR="${AUTH_REASON:-$PLAN_REASON}"
           elif [[ "$VERIFICATION" == NO_CHANGE ]]; then
             export RESULT_STATUS=NO_CHANGE RESULT_ERROR=
           elif [[ -n "$CHECK_FAILURE$PLAN_REASON$AUTH_REASON" ]]; then

@@ -45,7 +45,7 @@ flowchart LR
 ```
 
 - 应用使用 React 19.3、TypeScript 5.9 和 Vite 7.3。Worker 使用 TypeScript、D1 和 Wrangler 4.173。质量门禁使用 ESLint、Vitest、Node Test Runner 和 Playwright。
-- GitHub Actions 使用固定提交的 OpenAI Codex Action v1.9 执行编码。规划使用 Responses API。simple 跳过规划，medium 和 complex 使用经过配置的模型与推理等级。
+- GitHub Actions 通过固定的 Codex Action v1.9 或隔离的 OpenCode 1.19.6 执行编码。规划支持 Responses 和兼容 Chat Completions。simple 跳过规划。用 `npm run setup:models` 配置供应商、模型、推理参数与费率，用 `npm run models:check -- --static` 预检。 [模型配置指南](docs/setup.md#配置模型供应商)
 - D1 以美元百万分之一为单位预留额度，每月 USD 20 提醒、USD 40 停止新阶段。单工单预留上限为 USD 0.20 / 0.80 / 3.00。用量未知的编码保留预留额度。模型可能在一次阶段内产生多次请求，供应商账单仍需独立核对。 [OpenAI 费率](https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true)
 
 [流水线架构](docs/architecture.md) · [配置与继续验收](docs/setup.md) · [演示脚本](docs/demo.md) · [里程碑](docs/STATUS.md) · [实施 PR #2](https://github.com/LoveMiku831/Agentship/pull/2) · [GitHub Actions](https://github.com/LoveMiku831/Agentship/actions)

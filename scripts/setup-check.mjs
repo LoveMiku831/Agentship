@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { workerCall } from './control-plane.mjs';
+import { activeModelSecrets } from './model-cli.mjs';
 
 function command(bin, args, options = {}) {
   const result = spawnSync(bin, args, {
@@ -54,19 +55,23 @@ const tools = {
 const states = [
   ['GitHub repository', repo ?? 'unavailable'],
   ['gh session', ghLogin ? 'available' : 'not verified'],
-  ['GitHub repository OPENAI_API_KEY', 'not verified'],
   ['GitHub environment agentship-control / AGENTSHIP_INTERNAL_TOKEN', 'not verified'],
   ['GitHub environment pages-production / CLOUDFLARE_API_TOKEN', 'not verified']
 ];
 let variables = null;
+let repositorySecrets = null;
 if (ghLogin && repo) {
   for (const [index, scope, name] of [
-    [2, null, 'OPENAI_API_KEY'], [3, 'agentship-control', 'AGENTSHIP_INTERNAL_TOKEN'], [4, 'pages-production', 'CLOUDFLARE_API_TOKEN']
+    [2, 'agentship-control', 'AGENTSHIP_INTERNAL_TOKEN'], [3, 'pages-production', 'CLOUDFLARE_API_TOKEN']
   ]) {
     const present = names(scope, 'secret', repo);
     states[index][1] = present ? (present.has(name) ? 'present' : 'missing') : 'not verified';
   }
   variables = names(null, 'variable', repo);
+  repositorySecrets = names(null, 'secret', repo);
+}
+for (const secret of activeModelSecrets()) {
+  states.push([`GitHub repository ${secret}`, repositorySecrets ? (repositorySecrets.has(secret) ? 'present' : 'missing') : 'not verified']);
 }
 for (const name of [
   'AGENTSHIP_WORKER_URL', 'AGENTSHIP_PAGES_URL', 'AGENTSHIP_PAGES_PROJECT', 'CLOUDFLARE_ACCOUNT_ID',

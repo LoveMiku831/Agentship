@@ -53,3 +53,17 @@
 [PR #2 与当前 CI](https://github.com/LoveMiku831/Agentship/pull/2/checks)。首次 Linux CI 的安装因 Wrangler 间接依赖与 Vitest 3 的 peer 范围不符而停止，已改用 Vitest 4.1.12。 [首次 CI](https://github.com/LoveMiku831/Agentship/actions/runs/49009995143)
 
 修复后用与 Runner 相同的 Node 22.23.5 / npm 10.9.9 洁净安装，四项验收命令再次退出 0。PR Checks 显示该分支最新远端结果。
+
+## 独立验收 R1–R8
+
+| 范围 | 离线证据 |
+| --- | --- |
+| R1–R3 | 锁文件安装、过期 Linear 工单零授权、暂时错误仍可重试。PR CI 的 mock 作业复用真实编码作业，同时不加载生产控制环境和模型密钥。 |
+| R4–R5 | 旧 OpenAI 政策迁移、OpenAI + DeepSeek、Gemini + OpenAI、自定义 Chat endpoint、HTTP 缺失模型及密钥拒绝。 |
+| R6 | 一个本地 D1 同时记录 OpenAI、DeepSeek 和 Gemini，预算不足及指纹不一致时拒绝授权，未知费用保留占额。 |
+| R7 | 向导配置文件预览、模型清单、静态检查无需推理调用。仓库 Secret 通过预检按名称查询。 |
+| R8 | 本地保留既有命令，PR CI 额外运行同一 reusable mock 和受隔离 OpenCode mock。 [当前远端 Checks](https://github.com/LoveMiku831/Agentship/pull/2/checks) |
+
+真实付费 API、实际模型工具能力以及 main 上的产品 PR 和部署为 BLOCKED_EXTERNAL。模拟流量中的 Token 仅用于测试，不计入生产样本。
+
+本地洁净安装后，`npm run check`、`npm run test:integration`、`npm run test:e2e`、`npm run smoke:mock` 均退出 0。21 个单测通过，Linux 容器实测用例在本地 Windows 跳过。8 个集成测试与 3 个 Chromium 用例通过。actionlint、静态预检及 D1 0005 本地迁移退出 0。默认预检缺少本地 API Key 时退出 1，未发起端点请求。

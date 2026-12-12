@@ -7,6 +7,10 @@ import { estimateCost, selectRoute, validatePlan } from '../scripts/models.mjs';
 import { planRun, prepareRun } from '../scripts/control-plane.mjs';
 import { requestPlan } from '../scripts/plan.mjs';
 import { policy } from '../scripts/ticket.mjs';
+import { modelPolicy, policyFingerprint, validatePolicy } from '../scripts/model-policy.mjs';
+import { normalizeUsage } from '../scripts/providers.mjs';
+import { normalizeTicket } from '../scripts/ticket.mjs';
+import { legacyPolicy, mixedPolicy, withModel } from './model-fixtures.mjs';
 
 const paths = ['apps/microlearn/src/content.ts'];
 const ticket = { complexity: 'medium', risk: 'product', allowedScope: paths };
@@ -14,20 +18,20 @@ const candidate = { summary: 'Edit title', files: paths, steps: ['Update heading
 
 test('routes all tiers, rejects sensitive work and rejects unpriced models', () => {
   assert.equal(selectRoute({ ...ticket, complexity: 'simple' }).plan, null);
-  assert.equal(selectRoute(ticket).plan.model, policy.models.strong);
-  assert.equal(selectRoute(ticket).code.model, policy.models.cheap);
+  assert.equal(selectRoute(ticket).plan.model, policy.models.strong.id);
+  assert.equal(selectRoute(ticket).code.model, policy.models.cheap.id);
   const complex = selectRoute({ ...ticket, complexity: 'complex' });
   assert.equal(complex.plan.effort, 'high');
-  assert.equal(complex.code.model, policy.models.strong);
+  assert.equal(complex.code.model, policy.models.strong.id);
   assert.equal(complex.repairs.length, 1);
   assert.equal(selectRoute({ ...ticket, risk: 'sensitive' }).status, 'NEEDS_REVIEW');
   const broken = structuredClone(policy);
-  broken.models.cheap = 'not-priced';
+  delete broken.models.cheap.price;
   assert.throws(() => selectRoute(ticket, broken), /Unpriced/);
 });
 
 test('prices cache hits and rounds microdollars without charging reasoning twice', () => {
-  const price = policy.models.prices[policy.models.cheap];
+  const price = policy.models.cheap.price;
   assert.equal(estimateCost({ input: 1000, cacheRead: 800, output: 500, reasoning: 300 }, price), 2460);
   assert.equal(estimateCost({ input: 1, output: 0 }, price), 1);
   assert.equal(estimateCost({ input: 270001, output: 0 }, price), null);
@@ -40,7 +44,7 @@ test('plans have a bounded schema and a product-only scope with structured provi
   assert.throws(() => validatePlan({ ...candidate, steps: [] }, ticket), /PLAN_SCHEMA/);
   const result = await requestPlan(ticket, selectRoute(ticket).plan, 'test-key', {
     paths, fetch: async (url, init) => {
-      assert.equal(url, 'https://api.openai.com/v1/responses');
+      assert.equal(String(url), 'https://api.openai.com/v1/responses');
       const params = JSON.parse(init.body);
       assert.deepEqual(params.tools, []);
       assert.equal(params.store, false);
@@ -72,4 +76,89 @@ test('manual routing refuses an unmetered bypass and budget denial prevents plan
   const result = await planRun(env, dir, { call, planner: () => assert.fail('planner must not be called') });
   assert.equal(result.state, 'BLOCKED_BUDGET');
   assert.equal(calls, 2);
+});
+
+test('legacy policy migrates without changing models, rates, efforts or budget', () => {
+  const legacy = legacyPolicy();
+  const migrated = validatePolicy(legacy);
+  assert.equal(migrated.version, 2);
+  for (const complexity of ['simple', 'medium', 'complex']) {
+    assert.deepEqual(selectRoute({ ...ticket, complexity }, legacy), selectRoute({ ...ticket, complexity }));
+  }
+  assert.deepEqual(migrated.models.cheap.price, modelPolicy.models.cheap.price);
+});
+
+test('chooses independent providers and rejects ambiguous credentials, protocols and unsupported routes', () => {
+  const config = mixedPolicy();
+  const route = selectRoute(ticket, config);
+  assert.equal(route.plan.provider, 'openai');
+  assert.equal(route.code.provider, 'deepseek');
+  assert.equal(route.code.backend, 'opencode');
+  assert.equal(route.repairs[0].provider, 'gemini');
+  assert.equal(route.repairs[1].provider, 'openai');
+  const onlyGeminiPlan = structuredClone(config);
+  onlyGeminiPlan.budget.routes.medium.plan = { model: 'gemini-fixture', reserve: 120000 };
+  onlyGeminiPlan.budget.routes.medium.code = { model: 'cheap', reserve: 310000 };
+  assert.deepEqual([selectRoute(ticket, onlyGeminiPlan).plan.provider, selectRoute(ticket, onlyGeminiPlan).code.provider], ['gemini', 'openai']);
+  assert.equal(selectRoute({ ...ticket, complexity: 'simple' }, config).plan, null);
+  assert.equal(selectRoute({ ...ticket, complexity: 'simple' }, config).code.model, modelPolicy.models.cheap.id);
+  const custom = withModel(config, 'custom');
+  assert.equal(validatePolicy(config).models[custom].provider, 'custom');
+  assert.notEqual(policyFingerprint(config), policyFingerprint(modelPolicy));
+  const sorted = Object.fromEntries(Object.entries(config).reverse());
+  assert.equal(policyFingerprint(config), policyFingerprint(sorted));
+  for (const mutate of [
+    p => { p.providers.openai.baseUrl = 'https://models.example.test/v1'; },
+    p => { p.providers.custom.secret = 'OPENAI_API_KEY'; },
+    p => { p.providers.custom.secret = 'AGENTSHIP_INTERNAL_TOKEN'; },
+    p => { p.providers.custom.apiKey = 'fixture'; },
+    p => { p.models[custom].backend = 'codex'; },
+    p => { p.models['deepseek-fixture'].enabled = false; },
+    p => { delete p.models['deepseek-fixture'].price; },
+    p => { p.budget.routes.medium.code.model = 'unlisted'; }
+  ]) {
+    const invalid = structuredClone(config);
+    mutate(invalid);
+    assert.throws(() => validatePolicy(invalid));
+  }
+  const raw = normalizeTicket({ title: 'Update course text', description: 'Update course text', acceptance: 'Keeps quiz working.',
+    source: 'manual', jobId: 'manual-4', baseSha: 'a'.repeat(40), complexity: 'simple',
+    provider: 'custom', model: 'malicious', baseUrl: 'https://untrusted.example', secret: 'GITHUB_TOKEN' });
+  assert.equal(selectRoute(raw, config).code.provider, 'openai');
+  assert.equal(Object.hasOwn(raw, 'baseUrl'), false);
+});
+
+test('normalizes Chat providers without assuming support for OpenAI-specific options', async () => {
+  const config = mixedPolicy();
+  const custom = withModel(config, 'custom');
+  for (const [alias, endpoint] of [
+    ['gemini-fixture', 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'],
+    ['deepseek-fixture', 'https://api.deepseek.com/chat/completions'],
+    [custom, 'https://models.example.test/v1/chat/completions']
+  ]) {
+    config.budget.routes.medium.plan = { model: alias, reserve: 120000 };
+    const stage = selectRoute(ticket, config).plan;
+    const result = await requestPlan(ticket, stage, 'test-key', { config, paths, fetch: async (url, init) => {
+      assert.equal(String(url), endpoint);
+      assert.equal(init.redirect, 'error');
+      const params = JSON.parse(init.body);
+      assert.equal(params.model, stage.model);
+      assert.equal(Object.hasOwn(params, 'reasoning'), false);
+      assert.equal(Object.hasOwn(params, 'reasoning_effort'), false);
+      assert.equal(Object.hasOwn(params, 'response_format'), stage.provider !== 'gemini');
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(candidate) } }],
+        usage: { prompt_tokens: 40, completion_tokens: 12, prompt_tokens_details: { cached_tokens: 10 },
+          prompt_cache_hit_tokens: 20, prompt_cache_miss_tokens: 20 } });
+    } });
+    assert.equal(result.provider, stage.provider);
+    assert.equal(result.usage.cacheRead, stage.provider === 'deepseek' ? 20 : 10);
+    assert.deepEqual(result.plan, candidate);
+    await assert.rejects(() => requestPlan(ticket, stage, 'test-key', { paths, config,
+      fetch: async () => new Response(null, { status: 404 }) }), /MODEL_NOT_FOUND/);
+    await assert.rejects(() => requestPlan(ticket, stage, '', { paths, config,
+      fetch: () => assert.fail('missing key must never call provider') }), /MODEL_SECRET_MISSING/);
+  }
+  assert.equal(normalizeUsage('chat', { prompt_tokens: 1, completion_tokens: 2 }, 'deepseek'), null);
+  const price = { ...modelPolicy.models.cheap.price, reasoning: 'separate' };
+  assert.equal(estimateCost({ input: 100, output: 20, reasoning: 30 }, price), 300);
 });

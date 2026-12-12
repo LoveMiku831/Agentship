@@ -27,7 +27,7 @@ test('repeated business failure can escalate once and the second repair is a har
   assert.deepEqual(seen, ['lint', 'typecheck', 'test']);
   assert.equal(first.signature, repeated.signature);
   assert.notEqual(first.signature, failTest('a different heading', 3).signature);
-  const initial = { ...first, model: policy.models.cheap };
+  const initial = { ...first, model: policy.models.cheap.id };
   assert.equal(repairAllowed(ticket, 'live', 1, initial), true);
   assert.equal(repairAllowed(ticket, 'live', 1, { ...initial, repeated: true }), false);
   assert.equal(repairAllowed(ticket, 'live', 2, { ...initial, repeated: true }), true);

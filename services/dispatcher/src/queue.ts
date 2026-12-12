@@ -5,7 +5,7 @@ import { ApiError, minute } from './types';
 import { reconcileDeployments } from './deployments';
 import type { Env, Job, Ticket } from './types';
 
-const maxAttempts = 4;
+export const maxAttempts = 4;
 const backoff = (attempt: number) => minute * 2 ** Math.min(attempt, 5);
 
 export function linearTicket(env: Env, issue: Issue | null, jobId: string) {
@@ -37,6 +37,28 @@ export function linearTicket(env: Env, issue: Issue | null, jobId: string) {
   } catch {
     throw new ApiError('TICKET_CONTRACT', 422);
   }
+}
+
+export async function staleLinearReason(env: Env, job: Job) {
+  if (job.source !== 'linear' || !job.issue_id) return null;
+  let issue;
+  try {
+    issue = await getIssue(env, job.issue_id);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'LINEAR_HTTP_404') return 'LINEAR_NOT_READY';
+    throw error;
+  }
+  let current;
+  try {
+    current = linearTicket(env, issue, job.job_id);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'TICKET_CONTRACT') return 'LINEAR_REVISION_CHANGED';
+    throw error;
+  }
+  if (!current) return 'LINEAR_NOT_READY';
+  const original = JSON.parse(job.ticket_json) as Ticket;
+  return current.revisionHash === job.revision_hash && current.complexity === original.complexity &&
+    current.risk === original.risk ? null : 'LINEAR_REVISION_CHANGED';
 }
 
 export async function insertTicket(env: Env, ticket: Ticket, generation = 0) {
@@ -127,6 +149,13 @@ async function dueDispatch(env: Env) {
         .bind(now + 5 * minute, now, now).first<Job>();
   if (!job) return;
   try {
+    const stale = await staleLinearReason(env, job);
+    if (stale) {
+      await env.DB.prepare(`UPDATE jobs SET status = 'CANCELED', error_code = ?, updated_at = ?, next_notify_at = 0
+        WHERE job_id = ? AND status = 'DISPATCHING' AND dispatch_attempts = ?`)
+        .bind(stale, now, job.job_id, job.dispatch_attempts).run();
+      return;
+    }
     const response = await dispatch(env, job.job_id);
     const details = response.status === 200 ? await response.json<{ workflow_run_id?: number }>() : null;
     if (Number.isSafeInteger(details?.workflow_run_id)) {

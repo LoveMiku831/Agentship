@@ -117,9 +117,12 @@ async function result(env: Env, id: string, body: Record<string, unknown>) {
     .bind(status, eventId, errorCode ?? null, number, url, firstPass == null ? null : Number(firstPass), now, now, now,
       id, runId, runAttempt).first();
   if (changed) return json({ accepted: true, duplicate: false });
-  const seen = await env.DB.prepare(`SELECT result_event FROM jobs WHERE job_id = ? AND run_id = ? AND run_attempt = ?`)
-    .bind(id, runId, runAttempt).first<{ result_event: string | null }>();
-  if (seen?.result_event === eventId) return json({ accepted: true, duplicate: true });
+  const seen = await env.DB.prepare(`SELECT result_event, status, error_code FROM jobs WHERE job_id = ? AND run_id = ? AND run_attempt = ?`)
+    .bind(id, runId, runAttempt).first<{ result_event: string | null; status: string; error_code: string | null }>();
+  if (seen?.result_event === eventId || (seen?.status === 'CANCELED' && status === 'CANCELED' &&
+      seen.error_code === errorCode && ['LINEAR_NOT_READY', 'LINEAR_REVISION_CHANGED'].includes(seen.error_code ?? ''))) {
+    return json({ accepted: true, duplicate: true });
+  }
   throw new ApiError('RESULT_CONFLICT', 409);
 }
 

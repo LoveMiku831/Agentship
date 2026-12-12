@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { workerCall } from './control-plane.mjs';
 import { policy } from './ticket.mjs';
+import { activePolicyFingerprint } from './model-policy.mjs';
 
 const repo = 'LoveMiku831/Agentship';
 const cases = {
@@ -47,6 +48,9 @@ Keep existing storage keys and dependencies.
   ];
   if (execute) {
     const ledger = await workerCall(process.env, '/internal/summary');
+    if (ledger.budget?.policyHash !== activePolicyFingerprint) {
+      throw new Error('POLICY_MISMATCH: deploy the same reviewed model policy to Worker and main');
+    }
     const route = policy.budget.routes[task.complexity];
     if (!ledger.budget || ledger.budget.remainingMicrousd < (route.plan ?? route.code).reserve) {
       throw new Error('Ledger unavailable or insufficient budget for the first paid stage');

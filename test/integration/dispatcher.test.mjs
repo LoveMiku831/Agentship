@@ -11,6 +11,8 @@ import { publishCandidate, verifyCandidate } from '../../scripts/agent-run.mjs';
 import { git } from '../../scripts/check-patch.mjs';
 import { planRun, prepareRun, reserveStage, readJson } from '../../scripts/control-plane.mjs';
 import { requestPlan } from '../../scripts/plan.mjs';
+import { activePolicyFingerprint, policyFingerprint, stageFor } from '../../scripts/model-policy.mjs';
+import { mixedPolicy } from '../model-fixtures.mjs';
 
 const settings = {
   GITHUB_REPOSITORY: 'fixture/agentship', GITHUB_DISPATCH_TOKEN: 'github-fixture',
@@ -28,12 +30,14 @@ const issue = (overrides = {}) => ({
 });
 
 let bundle;
-async function fixture(t) {
-  bundle ??= build({
+async function fixture(t, config) {
+  const buildWorker = () => build({
     entryPoints: ['services/dispatcher/src/index.ts'], platform: 'node', format: 'esm', bundle: true,
-    target: 'es2022', write: false
+    target: 'es2022', write: false, plugins: config ? [{ name: 'policy-fixture', setup(builder) {
+      builder.onLoad({ filter: /[\\/]config[\\/]policy\.json$/ }, () => ({ contents: JSON.stringify(config), loader: 'json' }));
+    } }] : []
   }).then(result => result.outputFiles[0].text);
-  const script = await bundle;
+  const script = await (config ? buildWorker() : bundle ??= buildWorker());
   const persist = await mkdtemp(join(tmpdir(), 'agentship-d1-'));
   const mocks = {
     issues: new Map(), dispatches: [], comments: [], failComments: false, dispatchStatus: 204,
@@ -49,7 +53,10 @@ async function fixture(t) {
     }
     if (url.hostname === 'api.linear.app') {
       const { query, variables } = await request.json();
-      if (query.includes('AgentShipIssue')) return Response.json({ data: { issue: mocks.issues.get(variables.id) ?? null } });
+      if (query.includes('AgentShipIssue')) {
+        if (mocks.issueStatus) return new Response(null, { status: mocks.issueStatus });
+        return Response.json({ data: { issue: mocks.issues.get(variables.id) ?? null } });
+      }
       if (query.includes('AgentShipComments')) return Response.json({ data: {
         issue: { comments: { nodes: mocks.comments.map(body => ({ body })) }, state: { id: 'ready' } }
       } });
@@ -100,10 +107,10 @@ async function fixture(t) {
     await rm(persist, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
   });
   let db = await worker.getD1Database('DB');
-  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql', '0003_deployments.sql', '0004_run_metrics.sql'];
+  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql', '0003_deployments.sql', '0004_run_metrics.sql', '0005_model_policy.sql'];
   for (const filename of migrations) {
     const sql = await readFile(`services/dispatcher/migrations/${filename}`, 'utf8');
-    await db.batch(sql.replace(/^--.*$/gm, '').split(/;\s*(?=CREATE|ALTER|$)/).filter(statement => statement.trim()).map(statement => db.prepare(statement)));
+    await db.batch(sql.replace(/^--.*$/gm, '').split(/;\s*(?=CREATE|ALTER|UPDATE|$)/).filter(statement => statement.trim()).map(statement => db.prepare(statement)));
   }
   return {
     mocks, get db() { return db; },
@@ -235,9 +242,9 @@ test('the D1 ledger serializes stage authorization, settles real usage and retai
   assert.equal((await register('100', ticket)).status, 200);
   assert.equal((await register('101', ticket)).status, 409);
   assert.equal((await register('102', { ...ticket, title: 'Maintain Stripe payments' })).status, 202);
-  const stage = (input, runId = '100') => f.send(`/internal/jobs/manual-${runId}/stage`, { runId, runAttempt: 1, ...input });
-  const plan = { action: 'reserve', stage: 'plan', attempt: 1, model: 'gpt-5.4', effort: 'medium' };
-  const code = { action: 'reserve', stage: 'code', attempt: 1, model: 'gpt-5.4-mini', effort: 'medium' };
+  const stage = (input, runId = '100') => f.send(`/internal/jobs/manual-${runId}/stage`, { runId, runAttempt: 1, policyHash: activePolicyFingerprint, ...input });
+  const plan = { action: 'reserve', stage: 'plan', attempt: 1, key: 'strong-plan', provider: 'openai', backend: 'none', model: 'gpt-5.4', effort: 'medium' };
+  const code = { action: 'reserve', stage: 'code', attempt: 1, key: 'cheap', provider: 'openai', backend: 'codex', model: 'gpt-5.4-mini', effort: 'medium' };
   assert.equal((await (await stage(code)).json()).reason, 'STAGE_ORDER');
   assert.equal((await stage({ ...plan, model: 'unapproved' })).status, 409);
   const decisions = await Promise.all([stage(plan), stage(plan)]);
@@ -432,4 +439,73 @@ test('smoke:mock signs a Linear ticket, plans, verifies and publishes a Git cand
   assert.equal(summary.metrics.spend.stages, 2);
   assert.equal(summary.metrics.spend.actualMicrousd, null);
   assert.equal(summary.metrics.spend.heldMicrousd, 310000);
+});
+
+test('Linear is rechecked after queueing and before each paid authorization', async t => {
+  const f = await fixture(t);
+  for (const [index, variant] of ['labels', 'revision', 'archive', 'unchanged'].entries()) {
+    const entry = issue();
+    f.mocks.issues.set(entry.id, entry);
+    await f.webhook(entry);
+    await eventually(() => Promise.resolve(f.mocks.dispatches.length), n => n === index + 1);
+    const job = f.mocks.dispatches[index].inputs.job_id;
+    const identity = { runId: String(750 + index), runAttempt: 1, baseSha };
+    assert.equal((await f.send(`/internal/jobs/${job}/claim`, identity)).status, 200);
+    const endpoint = `/internal/jobs/${job}/stage`;
+    const stage = { ...identity, action: 'reserve', stage: 'code', attempt: 1, policyHash: activePolicyFingerprint, key: 'cheap', provider: 'openai', backend: 'codex', model: 'gpt-5.4-mini', effort: 'low' };
+    if (variant === 'labels') entry.labels = { nodes: [] };
+    if (variant === 'revision') entry.title += ' with revised requirements';
+    if (variant === 'archive') entry.archivedAt = new Date().toISOString();
+    if (variant === 'unchanged') {
+      f.mocks.issueStatus = 503;
+      assert.equal((await (await f.send(endpoint, stage)).json()).reason, 'LINEAR_RECHECK_RETRY');
+      assert.equal((await f.db.prepare('SELECT status FROM jobs WHERE job_id = ?').bind(job).first()).status, 'RUNNING');
+      f.mocks.issueStatus = 0;
+    }
+    const reservation = await (await f.send(endpoint, stage)).json();
+    const usage = await f.db.prepare('SELECT COUNT(*) AS total FROM model_usage WHERE job_id = ?').bind(job).first();
+    assert.equal(usage.total, variant === 'unchanged' ? 1 : 0);
+    if (variant === 'unchanged') assert.equal(reservation.authorized, true);
+    else {
+      assert.equal(reservation.reason, variant === 'revision' ? 'LINEAR_REVISION_CHANGED' : 'LINEAR_NOT_READY');
+      assert.equal((await f.db.prepare('SELECT status FROM jobs WHERE job_id = ?').bind(job).first()).status, 'CANCELED');
+    }
+  }
+});
+
+test('D1 meters OpenAI planning, DeepSeek coding and Gemini repair under one policy', async t => {
+  const config = mixedPolicy();
+  const f = await fixture(t, config);
+  const identity = { runId: '850', runAttempt: 1, baseSha };
+  const manual = { ...identity, ticket: { title: 'Update course copy', description: 'Improve the product title',
+    acceptance: ['Displays the new title'], complexity: 'medium' } };
+  const response = await f.send('/internal/jobs/manual', manual);
+  assert.equal(response.status, 200);
+  const { ticket } = await response.json();
+  const hash = policyFingerprint(config);
+  const endpoint = '/internal/jobs/manual-850/stage';
+  const request = body => f.send(endpoint, { ...identity, policyHash: hash, ...body });
+  const plans = stageFor(ticket, 'plan', 1, config);
+  assert.equal((await request({ ...plans, stage: 'plan', action: 'reserve', attempt: 1,
+    policyHash: activePolicyFingerprint })).status, 409);
+  const rejected = await f.db.prepare('SELECT COUNT(*) AS total FROM model_usage').first();
+  assert.equal(rejected.total, 0);
+  for (const [stage, provider] of [['plan', 'openai'], ['code', 'deepseek'], ['repair', 'gemini']]) {
+    const spec = stageFor(ticket, stage, 1, config);
+    const reservation = await (await request({ ...spec, stage, action: 'reserve', attempt: 1 })).json();
+    assert.equal(reservation.authorized, true);
+    assert.equal(reservation.provider, provider);
+    await request({ action: 'settle', stage, attempt: 1, usageSource: 'provider_proxy',
+      usage: stage === 'code' ? null : { input: 50, output: 25, cacheRead: 10 } });
+  }
+  const { budget } = await (await f.summary()).json();
+  const rows = Object.fromEntries(budget.usage.map(row => [row.provider, row]));
+  assert.equal(rows.openai.backend, 'http');
+  assert.equal(rows.openai.cost_status, 'estimated');
+  assert.equal(rows.deepseek.backend, 'opencode');
+  assert.equal(rows.deepseek.cost_status, 'unknown');
+  assert.equal(rows.deepseek.reserved_microusd, 310000);
+  assert.equal(rows.gemini.usage_source, 'provider_proxy');
+  assert.equal(rows.gemini.policy_version, 2);
+  assert.equal(rows.gemini.policy_hash, hash);
 });

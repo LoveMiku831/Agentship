@@ -18,7 +18,7 @@ on:
         type: string
         default: ''
     secrets:
-      openai_key:
+      model_key:
         required: false
       AGENTSHIP_INTERNAL_TOKEN:
         required: false
@@ -28,13 +28,16 @@ on:
       failure:
         value: ${{ jobs.verify.outputs.failure }}
       reason:
-        value: ${{ jobs.authorize.outputs.reason }}
+        value: ${{ jobs.authorize.outputs.reason || jobs.authorize_mock.outputs.reason || jobs.code.outputs.reason }}
       model:
-        value: ${{ jobs.authorize.outputs.model }}
+        value: ${{ jobs.authorize.outputs.model || jobs.authorize_mock.outputs.model }}
+      provider:
+        value: ${{ jobs.authorize.outputs.provider || jobs.authorize_mock.outputs.provider }}
 permissions:
   contents: read
 jobs:
   authorize:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'live'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: agentship-control
@@ -42,7 +45,11 @@ jobs:
       allowed: ${{ steps.stage.outputs.authorized }}
       reason: ${{ steps.stage.outputs.reason }}
       model: ${{ steps.stage.outputs.model }}
+      provider: ${{ steps.stage.outputs.provider }}
       effort: ${{ steps.stage.outputs.effort }}
+      backend: ${{ steps.stage.outputs.backend }}
+      timeout: ${{ steps.stage.outputs.timeout }}
+      hash: ${{ steps.stage.outputs.policyHash }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,15 +71,22 @@ jobs:
         env:
           STAGE: ${{ inputs.stage }}
           ATTEMPT: ${{ inputs.attempt }}
-          HAS_OPENAI_KEY: ${{ secrets.openai_key != '' }}
+          HAS_MODEL_KEY: ${{ secrets.model_key != '' }}
           AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
           AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
         run: node scripts/agent-run.mjs authorize "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/previous-verification/check-result.json"
-  code:
-    needs: authorize
-    if: needs.authorize.outputs.allowed == 'true'
+  authorize_mock:
+    if: inputs.mode == 'mock'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      allowed: ${{ steps.stage.outputs.authorized }}
+      reason: ${{ steps.stage.outputs.reason }}
+      model: ${{ steps.stage.outputs.model }}
+      provider: ${{ steps.stage.outputs.provider }}
+      backend: ${{ steps.stage.outputs.backend }}
+      timeout: ${{ steps.stage.outputs.timeout }}
+      hash: ${{ steps.stage.outputs.policyHash }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -81,6 +95,49 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - if: inputs.previous != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: verification-${{ inputs.previous }}
+          path: ${{ runner.temp }}/previous-verification
+      - id: stage
+        env:
+          STAGE: ${{ inputs.stage }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: node scripts/agent-run.mjs authorize "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/previous-verification/check-result.json"
+  code:
+    needs: [authorize, authorize_mock]
+    if: >-
+      !cancelled() && (needs.authorize.outputs.allowed == 'true' || needs.authorize_mock.outputs.allowed == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      execution: ${{ steps.opencode.outputs.execution }}
+      reason: ${{ steps.opencode.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - if: inputs.mode == 'mock' || needs.authorize.outputs.backend == 'codex'
+        name: Protect dependency manifests during coding
+        run: |
+          group="$(id -gn)"
+          # Sticky parents protect root-owned manifests from both writes and replacement.
+          sudo chown root:"$group" . apps apps/microlearn services services/dispatcher
+          sudo chmod g+w,+t . apps apps/microlearn services services/dispatcher
+          sudo chown root:root package.json package-lock.json apps/microlearn/package.json services/dispatcher/package.json
+          sudo chmod a-w package.json package-lock.json apps/microlearn/package.json services/dispatcher/package.json
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/download-artifact@v4
         with:
           name: prepared
@@ -100,16 +157,44 @@ jobs:
           node scripts/agent-run.mjs repair-start "$RUNNER_TEMP/prepared" \
             "$RUNNER_TEMP/previous-candidate/candidate.patch" "$RUNNER_TEMP/previous-verification/check-result.json"
       - if: inputs.mode == 'mock'
-        run: node scripts/agent-run.mjs mock "$RUNNER_TEMP/prepared"
-      - if: inputs.mode != 'mock'
+        run: |
+          test ! -w package.json
+          test ! -w package-lock.json
+          npm run lint
+          npm run typecheck
+          npm test
+          node scripts/agent-run.mjs mock "$RUNNER_TEMP/prepared"
+      - if: inputs.mode == 'live' && needs.authorize.outputs.backend == 'codex'
+        timeout-minutes: ${{ fromJSON(needs.authorize.outputs.timeout || '1') }}
         uses: openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6 # v1.9
         with:
-          openai-api-key: ${{ secrets.openai_key }}
+          openai-api-key: ${{ secrets.model_key }}
           model: ${{ needs.authorize.outputs.model }}
           effort: ${{ needs.authorize.outputs.effort }}
           sandbox: workspace-write
           safety-strategy: drop-sudo
           prompt-file: ${{ runner.temp }}/prepared/prompt.md
+      - if: inputs.mode == 'live' && needs.authorize.outputs.backend == 'opencode'
+        run: npm install --prefix "$RUNNER_TEMP/opencode" --ignore-scripts --no-audit --no-fund opencode-linux-x64@1.19.6
+      - if: inputs.mode == 'live' && needs.authorize.outputs.backend == 'opencode'
+        id: opencode
+        env:
+          STAGE: ${{ inputs.stage }}
+          ATTEMPT: ${{ inputs.attempt }}
+          AUTHORIZED_POLICY_HASH: ${{ needs.authorize.outputs.hash }}
+          MODEL_API_KEY: ${{ secrets.model_key }}
+        run: |
+          export OPENCODE_BIN="$RUNNER_TEMP/opencode/node_modules/opencode-linux-x64/bin/opencode"
+          node scripts/agent-run.mjs opencode "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/execution.json"
+      - if: steps.opencode.outputs.execution == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: execution-${{ inputs.key }}
+          path: ${{ runner.temp }}/execution.json
+          if-no-files-found: error
+          retention-days: 1
+      - if: steps.opencode.outputs.execution == 'true' && steps.opencode.outputs.completed != 'true'
+        run: exit 1
       - run: node scripts/agent-run.mjs export "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate.patch"
       - uses: actions/upload-artifact@v4
         with:
@@ -117,8 +202,40 @@ jobs:
           path: ${{ runner.temp }}/candidate.patch
           if-no-files-found: error
           retention-days: 1
-  verify:
+  settle:
     needs: [authorize, code]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && inputs.mode == 'live' && needs.code.outputs.execution == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agentship-control
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - uses: actions/download-artifact@v4
+        with:
+          name: execution-${{ inputs.key }}
+          path: ${{ runner.temp }}/execution
+      - env:
+          STAGE: ${{ inputs.stage }}
+          ATTEMPT: ${{ inputs.attempt }}
+          AUTHORIZED_POLICY_HASH: ${{ needs.authorize.outputs.hash }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/agent-run.mjs settle-coding "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/execution/execution.json"
+  verify:
+    needs: [authorize, authorize_mock, code]
+    if: >-
+      !cancelled() && needs.code.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -149,7 +266,8 @@ jobs:
       - id: check
         continue-on-error: true
         env:
-          CODER_MODEL: ${{ needs.authorize.outputs.model }}
+          CODER_MODEL: ${{ needs.authorize.outputs.model || needs.authorize_mock.outputs.model }}
+          CODER_PROVIDER: ${{ needs.authorize.outputs.provider || needs.authorize_mock.outputs.provider }}
           PREVIOUS_ATTEMPT: ${{ inputs.previous }}
         run: |
           args=()

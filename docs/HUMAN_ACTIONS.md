@@ -9,3 +9,5 @@
 5. 人工合并通过审核的产品 PR。确认 Pages 的 `/version.json` 与这次发布的 main SHA 相同，并检查对应 Linear 工单的部署评论。
 
 完整参数和验证命令见 [配置与继续验收](setup.md)。凭据通过平台界面或受信任终端设置。
+
+使用其他模型时，只配置选定路由对应的 GitHub 仓库 Secret。将同一已审核的 `config/policy.json` 发布到 Worker 和 main，确认指纹匹配。合并后首先手动运行 main 上的 `mock`，再按账户批准的额度执行真实单供应商与混合工单。

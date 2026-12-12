@@ -61,5 +61,6 @@ export function checkQuality(cwd, run = (_command, args) => runGate(cwd, args[1]
 export function repairAllowed(ticket, mode, attempt, previous) {
   if (mode === 'smoke' || previous?.status !== 'FAILED' || previous.failure !== 'QUALITY') return false;
   const route = stageFor(ticket, 'repair', attempt);
-  return Boolean(route && (!previous.repeated || route.model !== previous.model));
+  return Boolean(route && (!previous.repeated || route.model !== previous.model ||
+    (previous.provider && route.provider !== previous.provider)));
 }

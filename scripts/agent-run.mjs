@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applyCandidate, git } from './check-patch.mjs';
 import { validJobId } from './ticket.mjs';
-import { identity, outputs, planRun, prepareRun, readJson, reserveStage, workerCall, writeJson } from './control-plane.mjs';
+import { identity, outputs, planRun, prepareRun, readJson, reserveStage, selectedStage, settleStage, workerCall, writeJson } from './control-plane.mjs';
+import { activePolicyFingerprint } from './model-policy.mjs';
+import { runOpenCode } from './opencode-runner.mjs';
 import { checkQuality, repairAllowed } from './quality.mjs';
 
 export function verifyCandidate(cwd, patchPath, ticket, run) {
@@ -115,18 +117,45 @@ async function main() {
   if (command === 'authorize') {
     const stage = env.STAGE ?? 'code';
     const attempt = Number(env.ATTEMPT ?? '1');
-    const run = readJson(join(directory, 'run.json'));
-    const ticket = readJson(join(directory, 'ticket.json'));
-    if (run.mode !== 'mock' && env.HAS_OPENAI_KEY !== 'true') {
-      outputs({ authorized: false, reason: 'OPENAI_CONFIG' });
+    const { run, ticket, spec } = selectedStage(directory, stage, attempt);
+    if (run.mode !== 'mock' && env.HAS_MODEL_KEY !== 'true') {
+      outputs({ authorized: false, reason: 'MODEL_SECRET_MISSING' });
       return;
     }
     if (stage === 'repair' && !repairAllowed(ticket, run.mode, attempt, readJson(resolve(patchArg)))) {
       outputs({ authorized: false, reason: 'REPAIR_NOT_ALLOWED' });
       return;
     }
-    const result = await reserveStage(env, directory, stage, attempt);
-    outputs({ authorized: result.authorized, reason: result.reason ?? '', model: result.model ?? '', effort: result.effort ?? '' });
+    let result;
+    try {
+      result = await reserveStage(env, directory, stage, attempt);
+    } catch (error) {
+      if (error.message !== 'POLICY_MISMATCH') throw error;
+      result = { authorized: false, reason: 'POLICY_MISMATCH' };
+    }
+    outputs({ authorized: result.authorized, reason: result.reason ?? '', model: result.model ?? '',
+      provider: result.provider ?? '', effort: result.effort ?? '', backend: result.backend ?? '',
+      timeout: Math.ceil((spec?.timeoutMs ?? 60_000) / 60_000), policyHash: activePolicyFingerprint });
+    return;
+  }
+  if (command === 'opencode' || command === 'settle-coding') {
+    const stage = env.STAGE ?? 'code';
+    const attempt = Number(env.ATTEMPT ?? '1');
+    const { run, spec } = selectedStage(directory, stage, attempt);
+    if (run.mode !== 'live' || !run.claimed || spec?.backend !== 'opencode' ||
+        env.AUTHORIZED_POLICY_HASH !== activePolicyFingerprint) throw new Error('STAGE_POLICY_MISMATCH');
+    if (command === 'settle-coding') {
+      const result = readJson(resolve(patchArg));
+      if (result.provider !== spec.provider || result.model !== spec.model || result.backend !== spec.backend ||
+          result.policyHash !== activePolicyFingerprint) throw new Error('EXECUTION_POLICY_MISMATCH');
+      await settleStage(env, run.jobId, stage, attempt, result.usage, result.usageSource);
+      return;
+    }
+    const result = await runOpenCode({ cwd, promptPath: join(directory, 'prompt.md'), stage: spec,
+      key: env.MODEL_API_KEY, binary: env.OPENCODE_BIN });
+    writeJson(resolve(patchArg), { ...result, policyHash: activePolicyFingerprint });
+    outputs({ completed: result.status === 'COMPLETED', execution: true, reason: result.failure ?? '' });
+    console.log(JSON.stringify({ status: result.status, failure: result.failure }));
     return;
   }
   if (command === 'report') {
@@ -155,6 +184,7 @@ async function main() {
     const previous = process.argv[5] ? readJson(resolve(process.argv[5])) : null;
     result.repeated = Boolean(result.signature && previous?.signature === result.signature);
     result.model = env.CODER_MODEL ?? null;
+    result.provider = env.CODER_PROVIDER ?? null;
     writeJson(join(directory, 'check-result.json'), result);
     outputs({ status: result.status, failure: result.failure ?? '' });
     console.log(JSON.stringify({ status: result.status, failure: result.failure, exitCode: result.exitCode }));
@@ -162,7 +192,7 @@ async function main() {
   } else if (command === 'publish') {
     const result = await publishCandidate({ cwd, patchPath, ticket,
       verified: readJson(join(directory, 'check-result.json')), provider: github(cwd, env.GITHUB_REPOSITORY),
-      details: env.CODER_MODEL ? `${env.CODER_MODEL}; ${env.UNMETERED === 'true' ? 'unmetered smoke' : 'unknown usage, reserved'}` : undefined,
+      details: env.CODER_MODEL ? `${env.CODER_PROVIDER || 'openai'}/${env.CODER_MODEL}; usage tracked by D1` : undefined,
       runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` });
     writeJson(join(directory, 'pull-result.json'), result);
     outputs({ pr: result.number });
