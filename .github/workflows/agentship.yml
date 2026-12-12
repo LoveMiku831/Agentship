@@ -32,7 +32,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: agentship-control
     outputs:
+      repairs: ${{ steps.prepare.outputs.repairs }}
       job: ${{ steps.prepare.outputs.jobId }}
       mode: ${{ steps.prepare.outputs.mode }}
       state: ${{ steps.prepare.outputs.state }}
@@ -72,102 +74,48 @@ jobs:
           name: prepared
           path: ${{ runner.temp }}/prepared/
           retention-days: 1
-  authorize:
+  first:
     needs: prepare
     if: needs.prepare.outputs.plan == 'READY'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      allowed: ${{ steps.stage.outputs.authorized }}
-      reason: ${{ steps.stage.outputs.reason }}
-      model: ${{ steps.stage.outputs.model }}
-      effort: ${{ steps.stage.outputs.effort }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: prepared
-          path: ${{ runner.temp }}/prepared
-      - id: stage
-        env:
-          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
-          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
-        run: node scripts/agent-run.mjs authorize "$RUNNER_TEMP/prepared"
-  code:
-    needs: [prepare, authorize]
-    if: needs.authorize.outputs.allowed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: prepared
-          path: ${{ runner.temp }}/prepared
-      - if: needs.prepare.outputs.mode == 'mock'
-        run: node scripts/agent-run.mjs mock "$RUNNER_TEMP/prepared"
-      - if: needs.prepare.outputs.mode != 'mock'
-        uses: openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6 # v1.9
-        with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          model: ${{ needs.authorize.outputs.model }}
-          effort: ${{ needs.authorize.outputs.effort }}
-          sandbox: workspace-write
-          safety-strategy: drop-sudo
-          prompt-file: ${{ runner.temp }}/prepared/prompt.md
-      - run: node scripts/agent-run.mjs export "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate.patch"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: candidate
-          path: ${{ runner.temp }}/candidate.patch
-          retention-days: 1
-  verify:
-    needs: code
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    outputs:
-      status: ${{ steps.check.outputs.status }}
-      failure: ${{ steps.check.outputs.failure }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: prepared
-          path: ${{ runner.temp }}/prepared
-      - uses: actions/download-artifact@v4
-        with:
-          name: candidate
-          path: ${{ runner.temp }}/candidate
-      - run: npm ci --ignore-scripts
-      - id: check
-        run: node scripts/agent-run.mjs verify "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
-      - if: always() && steps.check.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: verification
-          path: ${{ runner.temp }}/prepared/check-result.json
-          retention-days: 1
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: ${{ needs.prepare.outputs.mode }}
+      key: first
+      stage: code
+      attempt: 1
+    secrets:
+      openai_key: ${{ secrets.OPENAI_API_KEY }}
+  repair1:
+    needs: [prepare, first]
+    if: >-
+      !cancelled() && needs.prepare.outputs.mode == 'live' && needs.first.outputs.failure == 'QUALITY'
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: ${{ needs.prepare.outputs.mode }}
+      key: repair1
+      stage: repair
+      attempt: 1
+      previous: first
+    secrets:
+      openai_key: ${{ secrets.OPENAI_API_KEY }}
+  repair2:
+    needs: [prepare, repair1]
+    if: >-
+      !cancelled() && needs.prepare.outputs.mode == 'live' && needs.prepare.outputs.repairs == '2' && needs.repair1.outputs.failure == 'QUALITY'
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: ${{ needs.prepare.outputs.mode }}
+      key: repair2
+      stage: repair
+      attempt: 2
+      previous: repair1
+    secrets:
+      openai_key: ${{ secrets.OPENAI_API_KEY }}
   publish:
-    needs: [prepare, authorize, verify]
-    if: needs.verify.outputs.status == 'PASS' && needs.prepare.outputs.mode != 'mock'
+    needs: [prepare, first, repair1, repair2]
+    if: >-
+      !cancelled() && needs.prepare.outputs.mode != 'mock' &&
+      (needs.first.outputs.status == 'PASS' || needs.repair1.outputs.status == 'PASS' || needs.repair2.outputs.status == 'PASS')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -175,6 +123,8 @@ jobs:
       pull-requests: write
     outputs:
       pr: ${{ steps.publish.outputs.pr }}
+    env:
+      WINNER: ${{ needs.first.outputs.status == 'PASS' && 'first' || needs.repair1.outputs.status == 'PASS' && 'repair1' || 'repair2' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -189,23 +139,24 @@ jobs:
           path: ${{ runner.temp }}/prepared
       - uses: actions/download-artifact@v4
         with:
-          name: candidate
+          name: candidate-${{ env.WINNER }}
           path: ${{ runner.temp }}/candidate
       - uses: actions/download-artifact@v4
         with:
-          name: verification
+          name: verification-${{ env.WINNER }}
           path: ${{ runner.temp }}/prepared
       - id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          CODER_MODEL: ${{ needs.authorize.outputs.model }}
+          CODER_MODEL: ${{ env.WINNER == 'first' && needs.first.outputs.model || env.WINNER == 'repair1' && needs.repair1.outputs.model || needs.repair2.outputs.model }}
           UNMETERED: ${{ needs.prepare.outputs.mode == 'smoke' }}
         run: node scripts/agent-run.mjs publish "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
   report:
-    needs: [prepare, authorize, code, verify, publish]
+    needs: [prepare, first, repair1, repair2, publish]
     if: always() && needs.prepare.outputs.claimed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: agentship-control
     steps:
       - uses: actions/checkout@v5
         with:
@@ -214,18 +165,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - if: cancelled()
+        run: echo 'WAS_CANCELED=true' >> "$GITHUB_ENV"
       - env:
           AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
           AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
           CLAIMED_JOB_ID: ${{ needs.prepare.outputs.job }}
           PR_NUMBER: ${{ needs.publish.outputs.pr }}
-          VERIFICATION: ${{ needs.verify.outputs.status }}
-          CHECK_FAILURE: ${{ needs.verify.outputs.failure }}
+          VERIFICATION: ${{ needs.repair2.outputs.status || needs.repair1.outputs.status || needs.first.outputs.status }}
+          CHECK_FAILURE: ${{ needs.repair2.outputs.failure || needs.repair1.outputs.failure || needs.first.outputs.failure }}
           ROUTE_STATE: ${{ needs.prepare.outputs.state }}
           PLAN_STATE: ${{ needs.prepare.outputs.plan }}
           PLAN_REASON: ${{ needs.prepare.outputs.plan_reason }}
-          AUTH_REASON: ${{ needs.authorize.outputs.reason }}
-          WAS_CANCELED: ${{ cancelled() }}
+          AUTH_REASON: ${{ needs.repair2.outputs.reason || needs.repair1.outputs.reason || needs.first.outputs.reason }}
         run: |
           export RESULT_STATUS=FAILED RESULT_ERROR=WORKFLOW_FAILED
           if [[ -n "$PR_NUMBER" ]]; then
@@ -239,6 +191,7 @@ jobs:
           elif [[ "$VERIFICATION" == NO_CHANGE ]]; then
             export RESULT_STATUS=NO_CHANGE RESULT_ERROR=
           elif [[ -n "$CHECK_FAILURE$PLAN_REASON$AUTH_REASON" ]]; then
-            export RESULT_ERROR="${CHECK_FAILURE:-${PLAN_REASON:-$AUTH_REASON}}"
+            export RESULT_ERROR="${AUTH_REASON:-${CHECK_FAILURE:-$PLAN_REASON}}"
           fi
           node scripts/agent-run.mjs report
+          [[ "$RESULT_STATUS" != FAILED ]]

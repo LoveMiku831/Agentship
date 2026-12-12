@@ -71,7 +71,7 @@ export async function prepareRun(env, directory, call = workerCall) {
     ticket = normalizeTicket(raw);
   }
   const route = selectRoute(ticket);
-  const run = { mode, jobId, state: route.status, claimed: mode === 'live' };
+  const run = { mode, jobId, state: route.status, claimed: mode === 'live', repairs: route.repairs?.length ?? 0 };
   mkdirSync(directory, { recursive: true });
   writeJson(join(directory, 'ticket.json'), ticket);
   writeJson(join(directory, 'run.json'), run);

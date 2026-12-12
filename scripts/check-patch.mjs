@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { allowedPath, hash, matchesTicketScope, policy, validSha } from './ticket.mjs';
 
@@ -11,6 +12,7 @@ export function applyCandidate({ cwd, patchPath, ticket, scope = policy.scope })
   if (!validSha(ticket.baseSha) || git(cwd, 'rev-parse', 'HEAD').trim() !== ticket.baseSha ||
       git(cwd, 'status', '--porcelain', '-z')) throw new Error('Untrusted or dirty patch base');
   if (ticket.risk !== 'product' || !ticket.allowedScope.length) throw new Error('Ticket scope blocked');
+  if (statSync(patchPath).size > scope.maxBytes) throw new Error('Invalid patch size');
   const patch = readFileSync(patchPath);
   const digest = hash(patch);
   if (patch.length === 0) return { status: 'NO_CHANGE', digest, files: [] };
@@ -27,7 +29,7 @@ export function applyCandidate({ cwd, patchPath, ticket, scope = policy.scope })
     if (!match || !allowedPath(path, scope) || !matchesTicketScope(path, ticket) ||
         (match[3] === 'D' && !scope.allowDelete)) throw new Error('Patch path, operation or mode blocked');
     if (match[3] !== 'D') {
-      const contents = readFileSync(new URL(`file:${pathToFileURL(cwd).pathname.replace(/\/$/, '')}/${path}`));
+      const contents = readFileSync(join(cwd, path));
       if (contents.length > 100_000 || contents.includes(0)) throw new Error('Invalid candidate file');
       new TextDecoder('utf-8', { fatal: true }).decode(contents);
     }

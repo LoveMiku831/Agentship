@@ -9,3 +9,5 @@
 
 - 选择已公布常规费率的 GPT-5.4 mini 与 GPT-5.4。复杂任务使用既有强模型，未加入高级溢价型号。费率按上限 270,000 输入 token 的标准上下文保守估算。
 - Responses API 规划记录供应商 token 并按费率估算。Codex Action 的最终答复不作为用量来源，编码和修复保留预留金额并标记 unknown。用量准确性与 API key 兼容性需小额 live 验证。
+
+- Actions 的候选质量门禁在隔离的禁网 Docker 容器运行，发布作业仅复验补丁与哈希并提交 Git 对象。Worker 回调密钥放在 agentship-control GitHub Environment，仅可信作业引用。当前 Windows 主机没有 Docker，容器路径需要 Actions 工作流验收。

@@ -1,0 +1,165 @@
+name: AgentShip candidate attempt
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      key:
+        type: string
+        required: true
+      stage:
+        type: string
+        required: true
+      attempt:
+        type: number
+        required: true
+      previous:
+        type: string
+        default: ''
+    secrets:
+      openai_key:
+        required: false
+      AGENTSHIP_INTERNAL_TOKEN:
+        required: false
+    outputs:
+      status:
+        value: ${{ jobs.verify.outputs.status }}
+      failure:
+        value: ${{ jobs.verify.outputs.failure }}
+      reason:
+        value: ${{ jobs.authorize.outputs.reason }}
+      model:
+        value: ${{ jobs.authorize.outputs.model }}
+permissions:
+  contents: read
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agentship-control
+    outputs:
+      allowed: ${{ steps.stage.outputs.authorized }}
+      reason: ${{ steps.stage.outputs.reason }}
+      model: ${{ steps.stage.outputs.model }}
+      effort: ${{ steps.stage.outputs.effort }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - if: inputs.previous != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: verification-${{ inputs.previous }}
+          path: ${{ runner.temp }}/previous-verification
+      - id: stage
+        env:
+          STAGE: ${{ inputs.stage }}
+          ATTEMPT: ${{ inputs.attempt }}
+          HAS_OPENAI_KEY: ${{ secrets.openai_key != '' }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/agent-run.mjs authorize "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/previous-verification/check-result.json"
+  code:
+    needs: authorize
+    if: needs.authorize.outputs.allowed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - if: inputs.previous != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: verification-${{ inputs.previous }}
+          path: ${{ runner.temp }}/previous-verification
+      - if: inputs.previous != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-${{ inputs.previous }}
+          path: ${{ runner.temp }}/previous-candidate
+      - if: inputs.previous != ''
+        run: |
+          node scripts/agent-run.mjs repair-start "$RUNNER_TEMP/prepared" \
+            "$RUNNER_TEMP/previous-candidate/candidate.patch" "$RUNNER_TEMP/previous-verification/check-result.json"
+      - if: inputs.mode == 'mock'
+        run: node scripts/agent-run.mjs mock "$RUNNER_TEMP/prepared"
+      - if: inputs.mode != 'mock'
+        uses: openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6 # v1.9
+        with:
+          openai-api-key: ${{ secrets.openai_key }}
+          model: ${{ needs.authorize.outputs.model }}
+          effort: ${{ needs.authorize.outputs.effort }}
+          sandbox: workspace-write
+          safety-strategy: drop-sudo
+          prompt-file: ${{ runner.temp }}/prepared/prompt.md
+      - run: node scripts/agent-run.mjs export "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ inputs.key }}
+          path: ${{ runner.temp }}/candidate.patch
+          if-no-files-found: error
+          retention-days: 1
+  verify:
+    needs: [authorize, code]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+      failure: ${{ steps.check.outputs.failure }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - if: inputs.previous != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: verification-${{ inputs.previous }}
+          path: ${{ runner.temp }}/previous-verification
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-${{ inputs.key }}
+          path: ${{ runner.temp }}/candidate
+      - run: npm ci --ignore-scripts
+      - id: check
+        continue-on-error: true
+        env:
+          CODER_MODEL: ${{ needs.authorize.outputs.model }}
+          PREVIOUS_ATTEMPT: ${{ inputs.previous }}
+        run: |
+          args=()
+          if [[ -n "$PREVIOUS_ATTEMPT" ]]; then
+            args+=("$RUNNER_TEMP/previous-verification/check-result.json")
+          fi
+          node scripts/agent-run.mjs verify "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-${{ inputs.key }}
+          path: ${{ runner.temp }}/prepared/check-result.json
+          if-no-files-found: error
+          retention-days: 1

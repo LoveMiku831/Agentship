@@ -1,15 +1,13 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applyCandidate, git } from './check-patch.mjs';
 import { validJobId } from './ticket.mjs';
 import { identity, outputs, planRun, prepareRun, readJson, reserveStage, workerCall, writeJson } from './control-plane.mjs';
+import { checkQuality, repairAllowed } from './quality.mjs';
 
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-
-export function verifyCandidate(cwd, patchPath, ticket, run = (command, args) =>
-  spawnSync(command, args, { cwd, encoding: 'utf8', shell: process.platform === 'win32' })) {
+export function verifyCandidate(cwd, patchPath, ticket, run) {
   let patch;
   try {
     patch = applyCandidate({ cwd, patchPath, ticket });
@@ -17,13 +15,18 @@ export function verifyCandidate(cwd, patchPath, ticket, run = (command, args) =>
     return { status: 'FAILED', failure: 'SCOPE', exitCode: 1 };
   }
   if (patch.status === 'NO_CHANGE') return patch;
-  const result = run(npmCommand, ['run', 'check']);
-  const status = result.error || result.signal ? 'ENVIRONMENT' : 'QUALITY';
-  const log = [result.stdout, result.stderr].filter(Boolean).join('\n').split(/\r?\n/).slice(-40).join('\n').slice(-4000);
-  return {
-    ...patch, status: result.status === 0 ? 'PASS' : 'FAILED', exitCode: result.status ?? 1,
-    ...(result.status === 0 ? {} : { failure: status, log })
-  };
+  return { ...patch, ...checkQuality(cwd, run) };
+}
+
+export function startRepair(cwd, directory, candidate, previous, ticket) {
+  const checked = applyCandidate({ cwd, patchPath: candidate, ticket });
+  if (checked.status !== 'PATCH_OK' || checked.digest !== previous.digest || previous.failure !== 'QUALITY') {
+    throw new Error('REPAIR_BASE_MISMATCH');
+  }
+  const template = readFileSync(new URL('../prompts/repair.md', import.meta.url), 'utf8');
+  appendFileSync(join(directory, 'prompt.md'), `\n${template}\n${JSON.stringify({
+    gate: previous.gate, signature: previous.signature, diagnostic: previous.log.slice(-4000)
+  })}\n`);
 }
 
 export async function publishCandidate({ cwd, patchPath, ticket, verified, provider, runUrl, details }) {
@@ -52,7 +55,7 @@ export async function publishCandidate({ cwd, patchPath, ticket, verified, provi
     'Automated product candidate. Human review and merge required.',
     `Ticket: ${ticket.identifier.replace(/[^a-zA-Z0-9-]/g, '')}`,
     'Acceptance:', ...ticket.acceptance.map(line => `- ${escapeMarkdown(line)}`),
-    `Verification: npm run check (exit ${verified.exitCode})`,
+    `Verification: lint, typecheck, unit tests, build (exit ${verified.exitCode})`,
     `Model and cost: ${details ?? 'configured coder; usage unknown'}`, `Run: ${runUrl}`
   ].join('\n\n');
   try {
@@ -110,7 +113,19 @@ async function main() {
     return;
   }
   if (command === 'authorize') {
-    const result = await reserveStage(env, directory, env.STAGE ?? 'code', Number(env.ATTEMPT ?? '1'));
+    const stage = env.STAGE ?? 'code';
+    const attempt = Number(env.ATTEMPT ?? '1');
+    const run = readJson(join(directory, 'run.json'));
+    const ticket = readJson(join(directory, 'ticket.json'));
+    if (run.mode !== 'mock' && env.HAS_OPENAI_KEY !== 'true') {
+      outputs({ authorized: false, reason: 'OPENAI_CONFIG' });
+      return;
+    }
+    if (stage === 'repair' && !repairAllowed(ticket, run.mode, attempt, readJson(resolve(patchArg)))) {
+      outputs({ authorized: false, reason: 'REPAIR_NOT_ALLOWED' });
+      return;
+    }
+    const result = await reserveStage(env, directory, stage, attempt);
     outputs({ authorized: result.authorized, reason: result.reason ?? '', model: result.model ?? '', effort: result.effort ?? '' });
     return;
   }
@@ -132,8 +147,13 @@ async function main() {
     writeFileSync(patchPath, git(cwd, 'diff', '--cached', '--binary', '--no-ext-diff', ticket.baseSha, '--'));
   } else if (command === 'mock') {
     writeFileSync(join(cwd, 'apps/microlearn/src/agentship-mock.ts'), 'export const agentShipMock = true;\n');
+  } else if (command === 'repair-start') {
+    startRepair(cwd, directory, patchPath, readJson(resolve(process.argv[5])), ticket);
   } else if (command === 'verify') {
     const result = verifyCandidate(cwd, patchPath, ticket);
+    const previous = process.argv[5] ? readJson(resolve(process.argv[5])) : null;
+    result.repeated = Boolean(result.signature && previous?.signature === result.signature);
+    result.model = env.CODER_MODEL ?? null;
     writeJson(join(directory, 'check-result.json'), result);
     outputs({ status: result.status, failure: result.failure ?? '' });
     console.log(JSON.stringify({ status: result.status, failure: result.failure, exitCode: result.exitCode }));

@@ -9,6 +9,7 @@
 | M2 MicroLearn | PASS_LOCAL | 待生产部署 |
 | M3 Linear 与 D1 | PASS_LOCAL | BLOCKED_EXTERNAL · Linear 与 Cloudflare 凭据 |
 | M4 路由与费用 | PASS_LOCAL | BLOCKED_EXTERNAL · API 账号与真实用量未验证 |
-| M5–M8 | NOT_STARTED | 待核对 |
+| M5 有界修复与回写 | PASS_LOCAL | BLOCKED_EXTERNAL · 真实 Actions 模型任务待配置 |
+| M6–M8 | NOT_STARTED | 待核对 |
 
-下一步实现有界修复。见 [验收证据](ACCEPTANCE.md)。
+下一步加入 Pages 发布与版本校验。见 [验收证据](ACCEPTANCE.md)。

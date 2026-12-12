@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { applyCandidate, git } from '../scripts/check-patch.mjs';
-import { publishCandidate, verifyCandidate } from '../scripts/agent-run.mjs';
+import { publishCandidate, startRepair, verifyCandidate } from '../scripts/agent-run.mjs';
 import { normalizeTicket, policy } from '../scripts/ticket.mjs';
 
 function fixture(t) {
@@ -109,4 +109,31 @@ test('scope checks empty input, authorized text addition, outside paths, binary 
     else assert.throws(check);
     git(f.cwd, 'reset', '--hard', f.ticket.baseSha);
   }
+});
+
+test('a failing product test repairs from the original candidate and verifies the new patch', t => {
+  const f = fixture(t);
+  const file = join(f.cwd, f.productPath);
+  const quality = (_command, [, gate]) => gate === 'test' && !readFileSync(file, 'utf8').includes('corrected')
+    ? { status: 1, stderr: 'The product fixture expects corrected text' } : { status: 0 };
+  f.patch(() => {
+    writeFileSync(file, 'export const text = "broken";\n');
+    git(f.cwd, 'add', '-A');
+  });
+  const first = verifyCandidate(f.cwd, f.patchPath, f.ticket, quality);
+  assert.equal(first.failure, 'QUALITY');
+  git(f.cwd, 'reset', '--hard', f.ticket.baseSha);
+  const directory = dirname(f.patchPath);
+  writeFileSync(join(directory, 'prompt.md'), 'Product requirements');
+  startRepair(f.cwd, directory, f.patchPath, first, f.ticket);
+  assert.match(readFileSync(file, 'utf8'), /broken/);
+  assert.match(readFileSync(join(directory, 'prompt.md'), 'utf8'), /expects corrected text/);
+  f.patch(() => {
+    writeFileSync(file, 'export const text = "corrected";\n');
+    git(f.cwd, 'add', '-A');
+  });
+  const repaired = verifyCandidate(f.cwd, f.patchPath, f.ticket, quality);
+  assert.equal(repaired.status, 'PASS');
+  assert.notEqual(repaired.digest, first.digest);
+  assert.equal(git(f.cwd, 'rev-parse', 'HEAD').trim(), f.ticket.baseSha);
 });
