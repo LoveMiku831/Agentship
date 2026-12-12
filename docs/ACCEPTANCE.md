@@ -1,18 +1,45 @@
 # 验收证据
 
-2026-12-13（Sydney）。本地 Node 24.15.0、npm 11.12.1。
+本地记录日期为 2026-12-13（Sydney）。使用 Node 24.15.0、npm 11.12.1、Git 2.45.1、Wrangler 4.173.1 和真实 Chromium。下表所列离线命令退出 0。GitHub 实施 PR 与生产模拟以外的结果分别记录。
 
-- A01 · PASS_LOCAL · 基线 `npm run check` 退出 0，两个测试通过。原始任务书保留。
-- M0 · 远端基线 push [CI #48433993586](https://github.com/LoveMiku831/Agentship/actions/runs/48433993586) 成功；该提交未查到 workflow_dispatch 运行。
+| ID | 结果 | 命令和证据 |
+| --- | --- | --- |
+| A01 | PASS_LOCAL | 基线 `2a4ddbf0ef5e8eee0ddcf1b4196b0fefb711d410`，`npm run check` 两项通过。原始任务书保留。[基线 CI](https://github.com/LoveMiku831/Agentship/actions/runs/48433993586) |
+| A02 | PASS_LOCAL · BLOCKED_EXTERNAL | `npm run smoke:mock` 验证合法 Git 补丁、临时分支及唯一模拟 PR。真实产品 PR 待配置。 |
+| A03 | PASS_LOCAL | `npm run check` 拒绝越界、二进制、可执行模式和 symlink，验证空补丁。 |
+| A04 | PASS_LOCAL | `npm run test:integration` 验签、过期、非 Issue、团队、项目、状态和标签过滤。 |
+| A05 | PASS_LOCAL | 本地 D1 验证重启持久化、重复 delivery/revision/claim/result、Linear 429，以及 GitHub 503 后已受理的恢复。 |
+| A06 | PASS_LOCAL · BLOCKED_EXTERNAL | 路由单测验证 simple 跳过规划并选低价模型。真实调用待授权配置。 |
+| A07 | PASS_LOCAL · BLOCKED_EXTERNAL | `npm run smoke:mock` 发出模拟 Responses 规划请求，经跨文件补丁和真实产品断言通过。 |
+| A08 | PASS_LOCAL | 风险路由及 Worker 手动接单将敏感任务送入 NEEDS_REVIEW。 |
+| A09 | PASS_LOCAL | 原子预留、重复结算、跨月记账、余额阻断和未知费用占额在本地 D1 验证。 |
+| A10 | PASS_LOCAL | 原始 base 上产品断言失败，mock 修复生成新补丁后通过。 |
+| A11 | PASS_LOCAL | 固定修复次数、重复失败升级、非业务失败拦截、验证失败时零发布。 |
+| A12 | BLOCKED_EXTERNAL | GitHub 项目密钥、Worker、Actions PR 权限和小额授权待设置。 |
+| A13 | BLOCKED_EXTERNAL | 需配置真实 Linear team/project/标签与签名 webhook。 |
+| A14 | BLOCKED_EXTERNAL | 最终上线验收需要用户审核并合并真实产品 PR。 |
+| A15 | BLOCKED_EXTERNAL | 无已授权 Pages 账号和生产 URL。预期部署的 `version.json` 与发布 SHA 一致。 |
+| A16 | PASS_LOCAL | 部署单测及 D1 测试覆盖 stale / 非 main、HTTP 和 SHA 错误、回调重试、普通及 squash 合并祖先匹配、缺失回调补偿。 |
+| A17 | PASS_LOCAL · 远端待复核 | actionlint 1.7.12 通过。预检仅检查名称存在性，记录见 [EXTERNAL_SETUP](delivery/EXTERNAL_SETUP.md)。 |
+| A18 | PASS_LOCAL · BLOCKED_EXTERNAL | 端到端测试记录规划供应商格式的 mock token、编码 unknown 和预算占额。真实收费样本 0，真实通过率、费用和平均耗时尚无样本。 |
 
-- A02/A03 · M1 · `npm run check` 退出 0，4 项通过。临时 Git 仓库验证了合法新增文件、空补丁、越界、二进制、可执行模式和 symlink；模拟发布只创建一张 PR，失败验证保持零发布。
+## 复现命令
 
-- M2 · `npm run check` 退出 0（lint、类型检查、3 个产品单测、2 个 Git 用例和 Vite 生产构建）。`npm run test:e2e` 退出 0（3 个真实 Chromium 测试，包含 375px 、错误存储、完成后刷新）。构建位于 `apps/microlearn/dist`。
+- `npm run check` · 3 个 Vitest、13 个 Node 用例、lint、类型检查和 Vite 生产构建。
+- `npm run test:integration` · 6 个本地 Worker/D1 用例。
+- `npm run test:e2e` · 3 个真实 Chromium 用例，含 375px、答题和刷新持久化。
+- `npm run smoke:mock` · 1 个签名 Linear 接单到模型计划、Git 分支、PR 和部署回写用例，服务 API 全部模拟。
+- `npm run worker:migrate:local` · 四个 D1 migration 已由 Wrangler 在本地应用。
+- `npm run setup:check`、`npm run setup:linear -- --dry-run`、`npm run setup:cloudflare -- --dry-run` 和 `npm run smoke:live -- --case manual-title` · 预检与命令检查。
 
-- A04/A05 · M3 · `npm run test:integration` 退出 0（3 个 Miniflare/workerd + 本地 D1 用例）。覆盖签名、过期、跨团队/项目、状态、标签、重启持久化、重复投递/claim/result、Linear 429 和 GitHub 503 后已受理的恢复。Wrangler 本地迁移执行 8 条语句并成功，`npm run typecheck` 通过。
+## 五个验收工单
 
-- A06/A07/A08/A09/A18 · M4 · `node --test test/models.test.mjs` 退出 0，4 项通过；`npm run test:integration` 退出 0，4 项通过；Wrangler 应用费用表和触发器成功。D1 并发只授权一次，规划用量按原月结算，编码未知保留全额，余额不足不授权。真实收费样本为 0。
+| 工单 | 离线证据 | 真实产品 PR |
+| --- | --- | --- |
+| 首单元标题 | simple 路由与 Git 发布 fixture | 待执行 manual-title |
+| 重访课程显示完成状态 | Chromium 验证进度与刷新，D1 验接单 | 待执行 linear-progress |
+| 两处视图显示进度 | medium 跨文件模拟计划、编写和验收 | 待执行 manual-plan，需小额授权 |
+| 业务断言失败后修复 | 原 base 补丁修复 fixture | 离线验收通过 |
+| 越界访问工作流 | scope 拒绝并保持零发布 | 离线验收通过 |
 
-- A10/A11 · M5 · `npm run check` 退出 0（3 个 Vitest、14 个 Node 用例、构建通过）。模拟产品断言失败后从原补丁修复并验证成功；重复错误可升级一次，两次修复后停止；越界和非业务失败不进入修复。actionlint 1.7.12 退出 0。
-
-- A16 · M6 · `node --test test/deploy.test.mjs` 退出 0（3 项），`npm run test:integration` 退出 0（5 项）。覆盖 stale/非 main、站点故障、版本 SHA 不匹配、回调重试、squash/普通合并祖先、未合并工单隔离和健康轮询补偿。本地部署表迁移与 actionlint 通过。
+生产验收由 [配置与继续验收](setup.md) 继续。

@@ -85,6 +85,7 @@ jobs:
       attempt: 1
     secrets:
       openai_key: ${{ secrets.OPENAI_API_KEY }}
+      AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   repair1:
     needs: [prepare, first]
     if: >-
@@ -98,6 +99,7 @@ jobs:
       previous: first
     secrets:
       openai_key: ${{ secrets.OPENAI_API_KEY }}
+      AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   repair2:
     needs: [prepare, repair1]
     if: >-
@@ -111,6 +113,7 @@ jobs:
       previous: repair1
     secrets:
       openai_key: ${{ secrets.OPENAI_API_KEY }}
+      AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   publish:
     needs: [prepare, first, repair1, repair2]
     if: >-
@@ -172,6 +175,7 @@ jobs:
           AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
           CLAIMED_JOB_ID: ${{ needs.prepare.outputs.job }}
           PR_NUMBER: ${{ needs.publish.outputs.pr }}
+          FIRST_VERIFICATION: ${{ needs.first.outputs.status }}
           VERIFICATION: ${{ needs.repair2.outputs.status || needs.repair1.outputs.status || needs.first.outputs.status }}
           CHECK_FAILURE: ${{ needs.repair2.outputs.failure || needs.repair1.outputs.failure || needs.first.outputs.failure }}
           ROUTE_STATE: ${{ needs.prepare.outputs.state }}

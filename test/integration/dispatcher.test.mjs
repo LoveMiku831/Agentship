@@ -1,19 +1,23 @@
 import { strict as assert } from 'node:assert';
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 import { Miniflare, Response } from 'miniflare';
+import { publishCandidate, verifyCandidate } from '../../scripts/agent-run.mjs';
+import { git } from '../../scripts/check-patch.mjs';
+import { planRun, prepareRun, reserveStage, readJson } from '../../scripts/control-plane.mjs';
+import { requestPlan } from '../../scripts/plan.mjs';
 
 const settings = {
   GITHUB_REPOSITORY: 'fixture/agentship', GITHUB_DISPATCH_TOKEN: 'github-fixture',
   AGENTSHIP_INTERNAL_TOKEN: 'internal-fixture', LINEAR_API_KEY: 'linear-fixture',
   LINEAR_WEBHOOK_SECRET: 'signing-fixture', LINEAR_TEAM_ID: 'team', LINEAR_PROJECT_ID: 'project',
   LINEAR_READY_STATE_ID: 'ready', LINEAR_READY_LABEL_ID: 'ai-ready', LINEAR_SIMPLE_LABEL_ID: 'ai-simple',
-  AGENTSHIP_PAGES_URL: 'https://pages.example.test', LINEAR_DONE_STATE_ID: 'done'
+  AGENTSHIP_PAGES_URL: 'https://pages.example.test', LINEAR_DONE_STATE_ID: 'done', LINEAR_MEDIUM_LABEL_ID: 'ai-medium'
 };
 const baseSha = 'a'.repeat(40);
 const issue = (overrides = {}) => ({
@@ -96,7 +100,7 @@ async function fixture(t) {
     await rm(persist, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
   });
   let db = await worker.getD1Database('DB');
-  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql', '0003_deployments.sql'];
+  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql', '0003_deployments.sql', '0004_run_metrics.sql'];
   for (const filename of migrations) {
     const sql = await readFile(`services/dispatcher/migrations/${filename}`, 'utf8');
     await db.batch(sql.replace(/^--.*$/gm, '').split(/;\s*(?=CREATE|ALTER|$)/).filter(statement => statement.trim()).map(statement => db.prepare(statement)));
@@ -301,4 +305,131 @@ test('Pages failures affect only merged ancestors and healthy production recover
   assert.match(f.mocks.comments.at(-1), /pages\.example\.test/);
   assert.equal(f.mocks.stateChanges.at(-1).state, 'done');
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM model_usage').first()).count, 0);
+});
+
+test('smoke:mock signs a Linear ticket, plans, verifies and publishes a Git candidate, then records deployment', async t => {
+  const f = await fixture(t);
+  const directory = await mkdtemp(join(tmpdir(), 'agentship-smoke-'));
+  t.after(() => rm(directory, { force: true, recursive: true, maxRetries: 4, retryDelay: 200 }));
+  const cwd = join(directory, 'project');
+  const product = 'apps/microlearn/src/';
+  const titleFile = product + 'title.mjs';
+  const progressFile = product + 'progress.mjs';
+  await mkdir(join(cwd, product), { recursive: true });
+  await mkdir(join(cwd, 'tests'), { recursive: true });
+  await writeFile(join(cwd, titleFile), 'export const title = "Original";\n');
+  await writeFile(join(cwd, progressFile), 'export const progress = 0;\n');
+  const gate = 'node --check ' + titleFile;
+  await writeFile(join(cwd, 'package.json'), JSON.stringify({
+    name: 'agentship-smoke-fixture', private: true,
+    scripts: { lint: gate, typecheck: gate, test: 'node --test tests/product.test.mjs', build: gate }
+  }));
+  await writeFile(join(cwd, 'tests/product.test.mjs'), `
+    import assert from 'node:assert/strict';
+    import { test } from 'node:test';
+    import { title } from '../${titleFile}';
+    import { progress } from '../${progressFile}';
+    test('product acceptance', () => { assert.equal(title, 'AI foundations'); assert.equal(progress, 1); });
+  `);
+  git(cwd, 'init', '-b', 'main');
+  git(cwd, 'config', 'core.autocrlf', 'false');
+  git(cwd, 'config', 'user.name', 'AgentShip fixture');
+  git(cwd, 'config', 'user.email', 'agentship@example.test');
+  git(cwd, 'add', '-A');
+  git(cwd, 'commit', '-m', 'Trusted smoke fixture');
+  const gitSha = git(cwd, 'rev-parse', 'HEAD').trim();
+
+  const entry = issue({
+    title: 'Update the course name and initial lesson count',
+    description: '## Goal\nUse the new title and lesson count.\n## Scope\napps/microlearn/src/\n## Acceptance\n- Use AI foundations\n- Show one lesson complete',
+    labels: { nodes: [{ id: 'ai-ready' }, { id: 'ai-medium' }] }
+  });
+  f.mocks.issues.set(entry.id, entry);
+  await f.webhook(entry);
+  await eventually(() => Promise.resolve(f.mocks.dispatches.length), length => length === 1);
+  const jobId = f.mocks.dispatches[0].inputs.job_id;
+  const env = {
+    GITHUB_RUN_ID: '600', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: gitSha,
+    LINEAR_JOB_ID: jobId, OPENAI_API_KEY: 'fixture-only'
+  };
+  const call = async (_env, path, body) => {
+    const response = await f.send(path, body);
+    if (!response.ok) throw Object.assign(new Error('Mock Worker call failed'), { status: response.status });
+    return response.json();
+  };
+  const runDir = join(directory, 'run');
+  assert.equal((await prepareRun(env, runDir, call)).claimed, true);
+  const plan = { summary: 'Update title and progress', files: [titleFile, progressFile],
+    steps: ['Change the exports'], tests: ['Run product assertions'], risks: [] };
+  const planned = await planRun(env, runDir, {
+    call, planner: (ticket, stage, key) => requestPlan(ticket, stage, key, {
+      paths: [titleFile, progressFile],
+      fetch: async (_url, options) => {
+        assert.equal(JSON.parse(options.body).model, 'gpt-5.4');
+        return Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(plan) }] }],
+          usage: { input_tokens: 110, output_tokens: 95 } });
+      }
+    })
+  });
+  assert.equal(planned.planned, true);
+  assert.match(await readFile(join(runDir, 'prompt.md'), 'utf8'), /Update title and progress/);
+  const code = await reserveStage(env, runDir, 'code', 1, call);
+  assert.equal(code.authorized, true);
+  assert.equal(code.model, 'gpt-5.4-mini');
+  await writeFile(join(cwd, titleFile), 'export const title = "AI foundations";\n');
+  await writeFile(join(cwd, progressFile), 'export const progress = 1;\n');
+  git(cwd, 'add', '-A');
+  const patchPath = join(directory, 'candidate.patch');
+  await writeFile(patchPath, git(cwd, 'diff', '--cached', '--binary', gitSha));
+  git(cwd, 'reset', '--hard', gitSha);
+  const ticket = readJson(join(runDir, 'ticket.json'));
+  const verified = verifyCandidate(cwd, patchPath, ticket);
+  assert.equal(verified.status, 'PASS', verified.log);
+  assert.equal(verified.files.length, 2);
+  git(cwd, 'reset', '--hard', gitSha);
+  const branch = `agent/${jobId}`;
+  const mergedSha = '7'.repeat(40);
+  const pr = await publishCandidate({
+    cwd, patchPath, ticket, verified, runUrl: 'https://example.test/actions/runs/600',
+    provider: {
+      findPull: () => null,
+      mainSha: () => gitSha,
+      branchTree: () => null,
+      push(ref, target) {
+        assert.equal(target, branch);
+        git(cwd, 'branch', target, ref);
+      },
+      createPull(target) {
+        assert.equal(target, branch);
+        f.mocks.pull = { number: 23, state: 'open', merged_at: null, merge_commit_sha: null,
+          base: { ref: 'main' }, head: { ref: target, repo: { full_name: 'fixture/agentship' } } };
+        return { number: 23, url: 'https://github.com/fixture/agentship/pull/23' };
+      }
+    }
+  });
+  assert.equal(git(cwd, 'rev-parse', 'main').trim(), gitSha);
+  const report = await call(env, `/internal/jobs/${jobId}/result`, {
+    runId: '600', runAttempt: 1, status: 'PR_OPEN', eventId: '600:1:result', prNumber: pr.number, firstPass: true
+  });
+  assert.equal(report.accepted, true);
+  await f.scheduled();
+  assert.match(f.mocks.comments.at(-1), /PR_OPEN/);
+
+  // Only the external human merge observation may advance the pull request.
+  Object.assign(f.mocks.pull, { state: 'closed', merged_at: new Date().toISOString(), merge_commit_sha: mergedSha });
+  f.mocks.mainSha = mergedSha;
+  f.mocks.pagesSha = mergedSha;
+  await call(env, '/internal/deployments', { runId: '601', runAttempt: 1, sha: mergedSha,
+    status: 'DEPLOYED', url: settings.AGENTSHIP_PAGES_URL });
+  await f.db.prepare('UPDATE jobs SET next_attempt_at = 0').run();
+  await f.scheduled();
+  assert.match(f.mocks.comments.at(-1), /DEPLOYED/);
+  const summary = await (await f.summary()).json();
+  assert.equal(summary.metrics.firstPassRate, 1);
+  assert.equal(summary.metrics.firstPassSample, 1);
+  assert.equal(summary.metrics.acceptedPrCount, 1);
+  assert.equal(summary.metrics.spend.pricedStages, 1);
+  assert.equal(summary.metrics.spend.stages, 2);
+  assert.equal(summary.metrics.spend.actualMicrousd, null);
+  assert.equal(summary.metrics.spend.heldMicrousd, 310000);
 });

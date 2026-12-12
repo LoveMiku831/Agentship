@@ -8,7 +8,9 @@ export const validJobId = value => typeof value === 'string' && /^[a-z0-9][a-z0-
 
 export function allowedPath(path, scope = policy.scope) {
   if (!/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(path)) return false;
-  if (path.split('/').some(part => !part || part.startsWith('.'))) return false;
+  if (path.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.') ||
+      /^(agents(?:\.override)?\.md|package(?:-lock)?\.json)$/i.test(part) ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) return false;
   return scope.extensions.some(suffix => path.endsWith(suffix)) &&
     (scope.files.includes(path) || scope.directories.some(dir => path.startsWith(dir)));
 }

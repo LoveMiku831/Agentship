@@ -168,11 +168,12 @@ export async function reconcile(env: Env) {
         (await readRun(env, job))?.conclusion === 'cancelled' ? 'CANCELED' : 'FAILED';
       if (status === job.status) continue;
       await env.DB.prepare(`UPDATE jobs SET status = ?, pr_number = ?, pr_url = ?, merge_sha = ?, error_code = ?,
-        updated_at = ?, next_notify_at = 0, notify_attempts = 0 WHERE job_id = ? AND status = ?`)
+        run_finished_at = COALESCE(run_finished_at, ?), updated_at = ?, next_attempt_at = ?,
+        next_notify_at = 0, notify_attempts = 0 WHERE job_id = ? AND status = ?`)
         .bind(status, pr?.number ?? null,
           pr ? `https://github.com/${env.GITHUB_REPOSITORY}/pull/${pr.number}` : null,
           merged ? pr?.merge_commit_sha : null, status === 'FAILED' ? 'MISSING_RESULT' : null,
-          now, job.job_id, job.status).run();
+          now, now, status === 'MERGED' ? now : now + 5 * minute, job.job_id, job.status).run();
     } catch {
       // The lease defers retry without losing the last confirmed state.
     }

@@ -25,7 +25,8 @@ function runGate(cwd, gate) {
       'agentship-check', gate
     ], options);
   }
-  return spawnSync(npmCommand, ['run', gate], { ...options, shell: process.platform === 'win32' });
+  if (process.platform === 'win32') return spawnSync(`npm.cmd run ${gate}`, [], { ...options, shell: true });
+  return spawnSync(npmCommand, ['run', gate], options);
 }
 
 function lastLines(raw, cwd) {

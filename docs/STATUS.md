@@ -11,6 +11,7 @@
 | M4 路由与费用 | PASS_LOCAL | BLOCKED_EXTERNAL · API 账号与真实用量未验证 |
 | M5 有界修复与回写 | PASS_LOCAL | BLOCKED_EXTERNAL · 真实 Actions 模型任务待配置 |
 | M6 Pages 与健康检查 | PASS_LOCAL | BLOCKED_EXTERNAL · Pages 账号、生产 URL 与人工合并 |
-| M7–M8 | NOT_STARTED | 待核对 |
+| M7 验收与预检 | PASS_LOCAL | BLOCKED_EXTERNAL · 尚无真实收费与生产样本 |
+| M8 | NOT_STARTED | 待实施 PR |
 
-下一步完成整链路模拟、配置检查与指标。见 [验收证据](ACCEPTANCE.md)。
+下一步整理交付资料、重跑全量验收和创建实施 PR。见 [验收证据](ACCEPTANCE.md)。

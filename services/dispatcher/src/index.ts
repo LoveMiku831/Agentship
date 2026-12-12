@@ -89,20 +89,21 @@ async function claim(env: Env, id: string, body: Record<string, unknown>) {
   if (id.startsWith('manual-') && id !== `manual-${runId}`) throw new ApiError('CLAIM_DENIED', 409);
   const now = Date.now();
   const row = await env.DB.prepare(`UPDATE jobs SET status = 'RUNNING', stage = 'prepare', run_id = ?, run_attempt = ?,
-      base_sha = ?, updated_at = ?, next_attempt_at = ?
+      base_sha = ?, run_started_at = ?, updated_at = ?, next_attempt_at = ?
     WHERE job_id = ? AND ((status = 'DISPATCHING' AND source = 'linear' AND (run_id IS NULL OR run_id = ?))
       OR (status = 'QUEUED' AND source = 'manual' AND NOT EXISTS (
         SELECT 1 FROM jobs WHERE status IN ('DISPATCHING', 'RUNNING')))) RETURNING *`)
-    .bind(runId, runAttempt, body.baseSha, now, now + 5 * minute, id, runId).first<Job>();
+    .bind(runId, runAttempt, body.baseSha, now, now, now + 5 * minute, id, runId).first<Job>();
   if (!row) throw new ApiError('CLAIM_DENIED', 409);
   return json({ ticket: { ...JSON.parse(row.ticket_json), baseSha: row.base_sha } });
 }
 
 async function result(env: Env, id: string, body: Record<string, unknown>) {
   const { runId, runAttempt } = runIdentity(body);
-  const { status, eventId, prNumber, errorCode } = body;
+  const { status, eventId, prNumber, errorCode, firstPass } = body;
   if (typeof status !== 'string' || !jobResult.has(status) || typeof eventId !== 'string' ||
       !/^[A-Za-z0-9:-]{1,120}$/.test(eventId) ||
+      (firstPass != null && typeof firstPass !== 'boolean') ||
       (status === 'PR_OPEN' && (typeof prNumber !== 'number' || !Number.isSafeInteger(prNumber) || prNumber <= 0)) ||
       (errorCode != null && (typeof errorCode !== 'string' || !/^[A-Z0-9_]{1,60}$/.test(errorCode)))) {
     throw new ApiError('RESULT_FORMAT', 400);
@@ -111,9 +112,10 @@ async function result(env: Env, id: string, body: Record<string, unknown>) {
   const number = status === 'PR_OPEN' ? prNumber : null;
   const url = number ? `https://github.com/${env.GITHUB_REPOSITORY}/pull/${number}` : null;
   const changed = await env.DB.prepare(`UPDATE jobs SET status = ?, result_event = ?, error_code = ?, pr_number = ?,
-      pr_url = ?, updated_at = ?, next_attempt_at = ?, next_notify_at = 0, notify_attempts = 0
+      pr_url = ?, first_pass = ?, run_finished_at = ?, updated_at = ?, next_attempt_at = ?, next_notify_at = 0, notify_attempts = 0
     WHERE job_id = ? AND status = 'RUNNING' AND run_id = ? AND run_attempt = ? RETURNING job_id`)
-    .bind(status, eventId, errorCode ?? null, number, url, now, now, id, runId, runAttempt).first();
+    .bind(status, eventId, errorCode ?? null, number, url, firstPass == null ? null : Number(firstPass), now, now, now,
+      id, runId, runAttempt).first();
   if (changed) return json({ accepted: true, duplicate: false });
   const seen = await env.DB.prepare(`SELECT result_event FROM jobs WHERE job_id = ? AND run_id = ? AND run_attempt = ?`)
     .bind(id, runId, runAttempt).first<{ result_event: string | null }>();
@@ -130,6 +132,38 @@ async function retry(env: Env, id: string) {
   return json({ jobId: next.job_id }, 201);
 }
 
+async function counts(env: Env, since: number) {
+  const [work, spend] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS tickets, COUNT(first_pass) AS checked, COALESCE(SUM(first_pass), 0) AS passed,
+      COUNT(merge_sha) AS accepted, COUNT(pr_number) AS opened,
+      COALESCE(SUM(source = 'manual' AND run_id IS NOT NULL), 0) AS manual,
+      COUNT(run_finished_at - run_started_at) AS timed, AVG(run_finished_at - run_started_at) AS elapsed
+      FROM jobs WHERE created_at >= ?`).bind(since).first<{
+        tickets: number; checked: number; passed: number; accepted: number; opened: number;
+        manual: number; timed: number; elapsed: number | null;
+      }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS stages, COUNT(cost_microusd) AS priced,
+      SUM(CASE WHEN cost_status = 'actual' THEN cost_microusd END) AS actual,
+      SUM(CASE WHEN cost_status = 'estimated' THEN cost_microusd END) AS estimated,
+      COALESCE(SUM(CASE WHEN cost_status IN ('reserved','unknown') THEN reserved_microusd ELSE 0 END), 0) AS held
+      FROM model_usage JOIN jobs USING (job_id) WHERE jobs.created_at >= ?`).bind(since).first<{
+        stages: number; priced: number; actual: number | null; estimated: number | null; held: number;
+      }>()
+  ]);
+  const priced = (spend?.actual ?? 0) + (spend?.estimated ?? 0);
+  return {
+    tickets: work?.tickets ?? 0, firstPassSample: work?.checked ?? 0,
+    firstPassRate: work?.checked ? work.passed / work.checked : null,
+    acceptedPrCount: work?.accepted ?? 0, openedPrCount: work?.opened ?? 0,
+    elapsedSample: work?.timed ?? 0, meanElapsedMs: work?.elapsed ?? null,
+    recordedHumanActions: { manualDispatches: work?.manual ?? 0, merges: work?.accepted ?? 0 },
+    spend: { pricedStages: spend?.priced ?? 0, stages: spend?.stages ?? 0,
+      actualMicrousd: spend?.actual ?? null, estimatedMicrousd: spend?.estimated ?? null, heldMicrousd: spend?.held ?? 0 },
+    pricedMicrousdPerAcceptedPr: work?.accepted && spend?.priced ? Math.round(priced / work.accepted) : null,
+    heldMicrousdPerAcceptedPr: work?.accepted && spend?.stages ? Math.round(spend.held / work.accepted) : null
+  };
+}
+
 async function route(request: Request, env: Env, ctx: ExecutionContext) {
   const path = new URL(request.url).pathname;
   if (path === '/health' && request.method === 'GET') {
@@ -144,7 +178,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const { results } = await env.DB.prepare(`SELECT status, COUNT(*) AS count,
       SUM(CASE WHEN pr_number IS NOT NULL THEN 1 ELSE 0 END) AS prs
       FROM jobs WHERE created_at >= ? GROUP BY status`).bind(since).all();
-    return json({ since: new Date(since).toISOString(), jobs: results, budget: await budgetSummary(env, since) });
+    const [budget, metrics] = await Promise.all([budgetSummary(env, since), counts(env, since)]);
+    return json({ since: new Date(since).toISOString(), jobs: results, budget, metrics });
   }
   if (request.method !== 'POST') throw new ApiError('METHOD', 405);
   const body = parseBody(await rawBody(request, 32_000));

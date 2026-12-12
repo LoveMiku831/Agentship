@@ -136,6 +136,7 @@ async function main() {
     const run = identity(env);
     await workerCall(env, `/internal/jobs/${jobId}/result`, {
       ...run, prNumber, status: env.RESULT_STATUS, errorCode: env.RESULT_ERROR || undefined,
+      firstPass: env.FIRST_VERIFICATION === 'PASS' ? true : env.FIRST_VERIFICATION === 'FAILED' ? false : undefined,
       eventId: `${run.runId}:${run.runAttempt}:result`
     });
     return;
