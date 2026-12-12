@@ -58,9 +58,9 @@ test('relay authenticates one model, shapes provider requests and collects struc
   assert.deepEqual(relay.usage(), { input: 20, output: 10, cacheRead: 3, cacheWrite: 0, reasoning: 0 });
 });
 
-function chatStream(tool, modelName) {
+function chatStream(tool, modelName, index) {
   const data = (delta, finish_reason = null) => ({
-    id: 'chatcmpl-agentship-test', object: 'chat.completion.chunk', created: 1, model: modelName,
+    id: `chatcmpl-agentship-test-${index}`, object: 'chat.completion.chunk', created: 1, model: modelName,
     choices: [{ index: 0, delta, finish_reason }]
   });
   const events = [data({ role: 'assistant' })];
@@ -103,6 +103,7 @@ test('actual OpenCode writes a scoped patch under Docker with mocked provider tr
     { id: 'edit-one', name: 'edit', args: { filePath: path, oldString: original, newString: edited } }
   ];
   let count = 0;
+  let agentRequests = 0;
   const traffic = [];
   const result = await runOpenCode({ cwd, promptPath: prompt, stage, config, key: 'provider-test-secret', binary: process.env.OPENCODE_BIN,
     transport: async (_url, request) => {
@@ -110,16 +111,18 @@ test('actual OpenCode writes a scoped patch under Docker with mocked provider tr
       assert.doesNotMatch(request.body, /agentship-test-canary|provider-test-secret/);
       const body = JSON.parse(request.body);
       traffic.push(body.messages);
-      return chatStream(steps[count++], model.id);
+      // A title or other auxiliary request can arrive before the tool loop.
+      const hasTools = body.tools?.some(tool => tool.function?.name === 'read');
+      return chatStream(hasTools ? steps[agentRequests++] : undefined, model.id, ++count);
     } });
   assert.equal(result.status, 'COMPLETED', JSON.stringify({ failure: result.failure, providerRequests: count, diagnostic: result.diagnostic }));
-  assert.equal(count, 3);
+  assert.equal(agentRequests, 3);
   const toolReplies = traffic.map(messages => messages.filter(message => message.role === 'tool'));
   const diagnosis = JSON.stringify({ execution: result.diagnostic, toolReplies }).slice(-5500);
   assert.equal(await readFile(join(cwd, file), 'utf8'), edited, diagnosis);
   assert.ok(toolReplies.flat().some(message => JSON.stringify(message.content).includes('Original')), diagnosis);
   assert.equal(git(cwd, 'rev-parse', 'HEAD').trim(), baseSha);
-  assert.equal(result.usage?.input, 96);
+  assert.equal(result.usage?.input, 32 * count);
   const patchPath = join(folder, 'candidate.patch');
   await writeFile(patchPath, git(cwd, 'diff', '--binary', baseSha));
   git(cwd, 'reset', '--hard', baseSha);
