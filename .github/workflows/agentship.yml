@@ -3,55 +3,59 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: 'A small, specific development task'
+        description: Product task title
         required: true
         type: string
+      description:
+        description: Product goal, scope and constraints
+        type: string
+      acceptance:
+        description: Acceptance criteria, one per line
+        type: string
+      complexity:
+        description: Routing hint
+        type: choice
+        options: [simple, medium, complex]
+        default: simple
 permissions:
   contents: read
 concurrency:
-  group: agentship-v0
+  group: agentship-product
   cancel-in-progress: false
 jobs:
-  code:
-    # Run this trusted workflow only on main; restrict environment secrets separately.
+  prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      model: ${{ steps.prepare.outputs.model }}
+      effort: ${{ steps.prepare.outputs.effort }}
+      risk: ${{ steps.prepare.outputs.risk }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Generate a candidate patch
-        uses: openai/codex-action@v1
+      - uses: actions/setup-node@v4
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          model: ${{ vars.AGENTSHIP_MODEL || 'gpt-5.4-mini' }}
-          effort: low
-          permission-profile: ':workspace'
-          safety-strategy: drop-sudo
-          prompt: |
-            Follow AGENTS.md. Only edit app/greeting.mjs, app/index.html or test/greeting.test.mjs.
-            Do not commit, push, change dependencies, workflows, or access credentials.
-            Task: ${{ inputs.task }}
-      - name: Export patch only (no publishing credentials)
-        run: |
-          # Capture all tracked and non-ignored changes against the trusted base.
-          git add -A
-          git diff --cached --binary "${GITHUB_SHA}" > "$RUNNER_TEMP/candidate.patch"
-          test -s "$RUNNER_TEMP/candidate.patch"
-          test "$(wc -c < "$RUNNER_TEMP/candidate.patch")" -le 100000
+          node-version: '22'
+      - id: prepare
+        env:
+          TASK_TITLE: ${{ inputs.task }}
+          TASK_DESCRIPTION: ${{ inputs.description }}
+          TASK_ACCEPTANCE: ${{ inputs.acceptance }}
+          TASK_COMPLEXITY: ${{ inputs.complexity }}
+        run: node scripts/agent-run.mjs prepare "$RUNNER_TEMP/prepared"
       - uses: actions/upload-artifact@v4
         with:
-          name: candidate-patch
-          path: ${{ runner.temp }}/candidate.patch
+          name: prepared
+          path: ${{ runner.temp }}/prepared/
           retention-days: 1
-  verify:
-    needs: code
+  code:
+    needs: prepare
+    if: needs.prepare.outputs.risk == 'product' && vars.AGENTSHIP_ALLOW_UNMETERED_SMOKE == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -62,15 +66,50 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          name: candidate-patch
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - uses: openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6 # v1.9
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          model: ${{ needs.prepare.outputs.model }}
+          effort: ${{ needs.prepare.outputs.effort }}
+          sandbox: workspace-write
+          safety-strategy: drop-sudo
+          prompt-file: ${{ runner.temp }}/prepared/prompt.md
+      - run: node scripts/agent-run.mjs export "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate.patch
+          retention-days: 1
+  verify:
+    needs: code
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate
           path: ${{ runner.temp }}/candidate
-      - name: Validate scope before running changed code
-        run: |
-          git apply --check --index "$RUNNER_TEMP/candidate/candidate.patch"
-          git apply --index "$RUNNER_TEMP/candidate/candidate.patch"
-          node scripts/check-patch.mjs
-      # Tests run without OpenAI or GitHub write credentials.
-      - run: npm run check
+      - id: check
+        run: node scripts/agent-run.mjs verify "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
+      - if: always() && steps.check.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification
+          path: ${{ runner.temp }}/prepared/check-result.json
+          retention-days: 1
   publish:
     needs: verify
     runs-on: ubuntu-latest
@@ -88,23 +127,21 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          name: candidate-patch
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate
           path: ${{ runner.temp }}/candidate
-      - name: Validate original patch again
-        run: |
-          git apply --check --index "$RUNNER_TEMP/candidate/candidate.patch"
-          git apply --index "$RUNNER_TEMP/candidate/candidate.patch"
-          node scripts/check-patch.mjs
-      - name: Publish candidate branch and open PR (never merge)
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification
+          path: ${{ runner.temp }}/prepared
+      - name: Publish verified candidate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Do not execute any generated application or test code in this write-enabled job.
-          branch="agent/task-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -c "$branch"
-          git -c core.hooksPath=/dev/null commit -m 'AgentShip: implement reviewed task'
-          gh auth setup-git
-          git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --title "AgentShip task ${GITHUB_RUN_ID}" --body "Automated candidate; verification passed. Human review and merge required. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if jq -e '.status == "NO_CHANGE"' "$RUNNER_TEMP/prepared/check-result.json" >/dev/null; then
+            exit 0
+          fi
+          node scripts/agent-run.mjs publish "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"

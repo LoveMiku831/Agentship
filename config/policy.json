@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "scope": {
+    "files": ["app/greeting.mjs", "app/index.html", "test/greeting.test.mjs"],
+    "directories": [],
+    "extensions": [".css", ".html", ".js", ".json", ".md", ".mjs", ".ts", ".tsx"],
+    "allowDelete": false,
+    "maxBytes": 250000,
+    "maxFiles": 12
+  },
+  "models": {
+    "cheap": "gpt-5.4-mini",
+    "strong": "gpt-5.4",
+    "cheapEffort": "low"
+  }
+}

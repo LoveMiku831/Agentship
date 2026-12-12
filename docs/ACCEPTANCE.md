@@ -4,3 +4,5 @@
 
 - A01 · PASS_LOCAL · 基线 `npm run check` 退出 0，两个测试通过。原始任务书保留。
 - M0 · 远端基线 push [CI #48433993586](https://github.com/LoveMiku831/Agentship/actions/runs/48433993586) 成功；该提交未查到 workflow_dispatch 运行。
+
+- A02/A03 · M1 · `npm run check` 退出 0，4 项通过。临时 Git 仓库验证了合法新增文件、空补丁、越界、二进制、可执行模式和 symlink；模拟发布只创建一张 PR，失败验证保持零发布。

@@ -1,19 +1,48 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { allowedPath, hash, matchesTicketScope, policy, validSha } from './ticket.mjs';
 
-// Run on a clean trusted checkout after git apply --index.
-// Allow edits only to three existing text files; deny deletes, additions and mode changes.
-const allowed = new Set(['app/greeting.mjs', 'app/index.html', 'test/greeting.test.mjs']);
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
-const rows = git('diff', '--cached', '--name-status', '--no-renames', '-z').split('\0').filter(Boolean);
-if (!rows.length || rows.length % 2) throw new Error('Empty or invalid patch');
-for (let i = 0; i < rows.length; i += 2) {
-  const [status, path] = rows.slice(i, i + 2);
-  if (status !== 'M' || !allowed.has(path)) throw new Error(`Blocked: ${status} ${path}`);
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.size > 100_000) throw new Error(`Invalid file: ${path}`);
+export const git = (cwd, ...args) => execFileSync('git', args, {
+  cwd, encoding: 'utf8', maxBuffer: 2_000_000, stdio: ['ignore', 'pipe', 'pipe']
+});
+
+export function applyCandidate({ cwd, patchPath, ticket, scope = policy.scope }) {
+  if (!validSha(ticket.baseSha) || git(cwd, 'rev-parse', 'HEAD').trim() !== ticket.baseSha ||
+      git(cwd, 'status', '--porcelain', '-z')) throw new Error('Untrusted or dirty patch base');
+  if (ticket.risk !== 'product' || !ticket.allowedScope.length) throw new Error('Ticket scope blocked');
+  const patch = readFileSync(patchPath);
+  const digest = hash(patch);
+  if (patch.length === 0) return { status: 'NO_CHANGE', digest, files: [] };
+  if (patch.length > scope.maxBytes || patch.includes(0)) throw new Error('Invalid patch size or format');
+  git(cwd, 'apply', '--check', '--index', '--', patchPath);
+  git(cwd, 'apply', '--index', '--', patchPath);
+  // Disabling rename detection checks both the source deletion and destination addition.
+  const fields = git(cwd, 'diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z').split('\0');
+  const files = [];
+  for (let index = 0; index < fields.length - 1; index += 2) {
+    const metadata = fields[index];
+    const path = fields[index + 1];
+    const match = /^:(000000|100644) (000000|100644) [a-f0-9]{40} [a-f0-9]{40} ([AMD])$/.exec(metadata);
+    if (!match || !allowedPath(path, scope) || !matchesTicketScope(path, ticket) ||
+        (match[3] === 'D' && !scope.allowDelete)) throw new Error('Patch path, operation or mode blocked');
+    if (match[3] !== 'D') {
+      const contents = readFileSync(new URL(`file:${pathToFileURL(cwd).pathname.replace(/\/$/, '')}/${path}`));
+      if (contents.length > 100_000 || contents.includes(0)) throw new Error('Invalid candidate file');
+      new TextDecoder('utf-8', { fatal: true }).decode(contents);
+    }
+    files.push(path);
+  }
+  if (!files.length || files.length > scope.maxFiles ||
+      !git(cwd, 'diff', '--cached', '--numstat', '-z').split('\0').filter(Boolean).every(row => /^\d+\t\d+\t/.test(row))) {
+    throw new Error('Empty, oversized or binary candidate');
+  }
+  git(cwd, 'diff', '--cached', '--check');
+  return { status: 'PATCH_OK', digest, files };
 }
-if (git('diff', '--cached', '--summary').trim()) throw new Error('File mode or structural change blocked');
-if (git('diff', '--cached', '--numstat').split('\n').some(line => line.startsWith('-\t'))) throw new Error('Binary change blocked');
-git('diff', '--cached', '--check');
-console.log('Patch scope verified.');
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [, , patchPath, ticketPath] = process.argv;
+  console.log(JSON.stringify(applyCandidate({ cwd: process.cwd(), patchPath,
+    ticket: JSON.parse(readFileSync(ticketPath, 'utf8')) })));
+}
