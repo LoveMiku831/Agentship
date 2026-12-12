@@ -1,57 +1,49 @@
 name: AgentShip - task to PR
+run-name: AgentShip ${{ inputs.job_id || format('manual-{0}', github.run_id) }}
 on:
   workflow_dispatch:
     inputs:
-      task:
-        description: 'A small, specific development task'
-        required: true
+      job_id:
+        description: Dispatcher job ID (reserved for Linear)
         type: string
+      mode:
+        description: Mock or budgeted live mode
+        type: choice
+        options: [mock, live]
+        default: mock
+      task:
+        description: Product task title
+        type: string
+      description:
+        description: Product goal, scope and constraints
+        type: string
+      acceptance:
+        description: Acceptance criteria, one per line
+        type: string
+      complexity:
+        description: Routing hint
+        type: choice
+        options: [simple, medium, complex]
+        default: simple
 permissions:
   contents: read
-concurrency:
-  group: agentship-v0
-  cancel-in-progress: false
 jobs:
-  code:
-    # Run this trusted workflow only on main; restrict environment secrets separately.
+  prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Generate a candidate patch
-        uses: openai/codex-action@v1
-        with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          model: ${{ vars.AGENTSHIP_MODEL || 'gpt-5.4-mini' }}
-          effort: low
-          permission-profile: ':workspace'
-          safety-strategy: drop-sudo
-          prompt: |
-            Follow AGENTS.md. Only edit app/greeting.mjs, app/index.html or test/greeting.test.mjs.
-            Do not commit, push, change dependencies, workflows, or access credentials.
-            Task: ${{ inputs.task }}
-      - name: Export patch only (no publishing credentials)
-        run: |
-          # Capture all tracked and non-ignored changes against the trusted base.
-          git add -A
-          git diff --cached --binary "${GITHUB_SHA}" > "$RUNNER_TEMP/candidate.patch"
-          test -s "$RUNNER_TEMP/candidate.patch"
-          test "$(wc -c < "$RUNNER_TEMP/candidate.patch")" -le 100000
-      - uses: actions/upload-artifact@v4
-        with:
-          name: candidate-patch
-          path: ${{ runner.temp }}/candidate.patch
-          retention-days: 1
-  verify:
-    needs: code
-    runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
+    environment: agentship-control
+    outputs:
+      repairs: ${{ steps.prepare.outputs.repairs }}
+      job: ${{ steps.prepare.outputs.jobId }}
+      mode: ${{ steps.prepare.outputs.mode }}
+      state: ${{ steps.prepare.outputs.state }}
+      claimed: ${{ steps.prepare.outputs.claimed }}
+      plan: ${{ steps.plan.outputs.state }}
+      plan_reason: ${{ steps.plan.outputs.reason }}
+      code_secret: ${{ steps.prepare.outputs.codeSecret }}
+      repair_secret: ${{ steps.prepare.outputs.repairSecret }}
+      escalation_secret: ${{ steps.prepare.outputs.escalationSecret }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -60,24 +52,84 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
+      - id: prepare
+        env:
+          LINEAR_JOB_ID: ${{ inputs.job_id }}
+          TASK_MODE: ${{ inputs.mode }}
+          TASK_TITLE: ${{ inputs.task }}
+          TASK_DESCRIPTION: ${{ inputs.description }}
+          TASK_ACCEPTANCE: ${{ inputs.acceptance }}
+          TASK_COMPLEXITY: ${{ inputs.complexity }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/agent-run.mjs prepare "$RUNNER_TEMP/prepared"
+      - id: plan
+        if: steps.prepare.outputs.state == 'READY'
+        env:
+          MODEL_API_KEY: ${{ secrets[steps.prepare.outputs.planSecret] }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/agent-run.mjs plan "$RUNNER_TEMP/prepared"
+      - if: steps.plan.outputs.state == 'READY'
+        uses: actions/upload-artifact@v4
         with:
-          name: candidate-patch
-          path: ${{ runner.temp }}/candidate
-      - name: Validate scope before running changed code
-        run: |
-          git apply --check --index "$RUNNER_TEMP/candidate/candidate.patch"
-          git apply --index "$RUNNER_TEMP/candidate/candidate.patch"
-          node scripts/check-patch.mjs
-      # Tests run without OpenAI or GitHub write credentials.
-      - run: npm run check
+          name: prepared
+          path: ${{ runner.temp }}/prepared/
+          retention-days: 1
+  first:
+    needs: prepare
+    if: needs.prepare.outputs.plan == 'READY'
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: ${{ needs.prepare.outputs.mode }}
+      key: first
+      stage: code
+      attempt: 1
+    secrets:
+      model_key: ${{ secrets[needs.prepare.outputs.code_secret] }}
+      AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+  repair1:
+    needs: [prepare, first]
+    if: >-
+      !cancelled() && needs.prepare.outputs.mode == 'live' && needs.first.outputs.failure == 'QUALITY'
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: ${{ needs.prepare.outputs.mode }}
+      key: repair1
+      stage: repair
+      attempt: 1
+      previous: first
+    secrets:
+      model_key: ${{ secrets[needs.prepare.outputs.repair_secret] }}
+      AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+  repair2:
+    needs: [prepare, repair1]
+    if: >-
+      !cancelled() && needs.prepare.outputs.mode == 'live' && needs.prepare.outputs.repairs == '2' && needs.repair1.outputs.failure == 'QUALITY'
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: ${{ needs.prepare.outputs.mode }}
+      key: repair2
+      stage: repair
+      attempt: 2
+      previous: repair1
+    secrets:
+      model_key: ${{ secrets[needs.prepare.outputs.escalation_secret] }}
+      AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
   publish:
-    needs: verify
+    needs: [prepare, first, repair1, repair2]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.prepare.outputs.mode == 'live' &&
+      (needs.first.outputs.status == 'PASS' || needs.repair1.outputs.status == 'PASS' || needs.repair2.outputs.status == 'PASS')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      pr: ${{ steps.publish.outputs.pr }}
+    env:
+      WINNER: ${{ needs.first.outputs.status == 'PASS' && 'first' || needs.repair1.outputs.status == 'PASS' && 'repair1' || 'repair2' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -88,23 +140,66 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          name: candidate-patch
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-${{ env.WINNER }}
           path: ${{ runner.temp }}/candidate
-      - name: Validate original patch again
-        run: |
-          git apply --check --index "$RUNNER_TEMP/candidate/candidate.patch"
-          git apply --index "$RUNNER_TEMP/candidate/candidate.patch"
-          node scripts/check-patch.mjs
-      - name: Publish candidate branch and open PR (never merge)
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification-${{ env.WINNER }}
+          path: ${{ runner.temp }}/prepared
+      - id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          CODER_MODEL: ${{ env.WINNER == 'first' && needs.first.outputs.model || env.WINNER == 'repair1' && needs.repair1.outputs.model || needs.repair2.outputs.model }}
+          CODER_PROVIDER: ${{ env.WINNER == 'first' && needs.first.outputs.provider || env.WINNER == 'repair1' && needs.repair1.outputs.provider || needs.repair2.outputs.provider }}
+        run: node scripts/agent-run.mjs publish "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
+  report:
+    needs: [prepare, first, repair1, repair2, publish]
+    if: always() && needs.prepare.outputs.claimed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agentship-control
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - if: cancelled()
+        run: echo 'WAS_CANCELED=true' >> "$GITHUB_ENV"
+      - env:
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+          CLAIMED_JOB_ID: ${{ needs.prepare.outputs.job }}
+          PR_NUMBER: ${{ needs.publish.outputs.pr }}
+          FIRST_VERIFICATION: ${{ needs.first.outputs.status }}
+          VERIFICATION: ${{ needs.repair2.outputs.status || needs.repair1.outputs.status || needs.first.outputs.status }}
+          CHECK_FAILURE: ${{ needs.repair2.outputs.failure || needs.repair1.outputs.failure || needs.first.outputs.failure }}
+          ROUTE_STATE: ${{ needs.prepare.outputs.state }}
+          PLAN_STATE: ${{ needs.prepare.outputs.plan }}
+          PLAN_REASON: ${{ needs.prepare.outputs.plan_reason }}
+          AUTH_REASON: ${{ needs.repair2.outputs.reason || needs.repair1.outputs.reason || needs.first.outputs.reason }}
         run: |
-          # Do not execute any generated application or test code in this write-enabled job.
-          branch="agent/task-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -c "$branch"
-          git -c core.hooksPath=/dev/null commit -m 'AgentShip: implement reviewed task'
-          gh auth setup-git
-          git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --title "AgentShip task ${GITHUB_RUN_ID}" --body "Automated candidate; verification passed. Human review and merge required. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          export RESULT_STATUS=FAILED RESULT_ERROR=WORKFLOW_FAILED
+          if [[ -n "$PR_NUMBER" ]]; then
+            export RESULT_STATUS=PR_OPEN RESULT_ERROR=
+          elif [[ "$WAS_CANCELED" == true ]]; then
+            export RESULT_STATUS=CANCELED RESULT_ERROR=
+          elif [[ "$ROUTE_STATE" == NEEDS_REVIEW ]]; then
+            export RESULT_STATUS=NEEDS_REVIEW RESULT_ERROR=SENSITIVE_SCOPE
+          elif [[ "$PLAN_STATE" == BLOCKED_BUDGET || "$AUTH_REASON" == BLOCKED_BUDGET ]]; then
+            export RESULT_STATUS=BLOCKED_BUDGET RESULT_ERROR=BUDGET_LIMIT
+          elif [[ "$PLAN_REASON" =~ ^LINEAR_(NOT_READY|REVISION_CHANGED)$ || "$AUTH_REASON" =~ ^LINEAR_(NOT_READY|REVISION_CHANGED)$ ]]; then
+            export RESULT_STATUS=CANCELED RESULT_ERROR="${AUTH_REASON:-$PLAN_REASON}"
+          elif [[ "$VERIFICATION" == NO_CHANGE ]]; then
+            export RESULT_STATUS=NO_CHANGE RESULT_ERROR=
+          elif [[ -n "$CHECK_FAILURE$PLAN_REASON$AUTH_REASON" ]]; then
+            export RESULT_ERROR="${AUTH_REASON:-${CHECK_FAILURE:-$PLAN_REASON}}"
+          fi
+          node scripts/agent-run.mjs report
+          [[ "$RESULT_STATUS" != FAILED ]]

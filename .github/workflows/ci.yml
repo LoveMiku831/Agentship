@@ -8,7 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v5
         with:
@@ -16,4 +16,69 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
       - run: npm run check
+      - run: npm run test:integration
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+  mock-prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - env:
+          TASK_MODE: mock
+        run: |
+          node scripts/agent-run.mjs prepare "$RUNNER_TEMP/prepared"
+          node scripts/agent-run.mjs plan "$RUNNER_TEMP/prepared"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared/
+          if-no-files-found: error
+          retention-days: 1
+  mock-attempt:
+    needs: mock-prepare
+    uses: ./.github/workflows/agent-attempt.yml
+    with:
+      mode: mock
+      key: first
+      stage: code
+      attempt: 1
+  mock-result:
+    needs: mock-attempt
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          STATUS: ${{ needs.mock-attempt.outputs.status }}
+          FAILURE: ${{ needs.mock-attempt.outputs.failure }}
+        run: |
+          [[ "$STATUS" == PASS && -z "$FAILURE" ]]
+          echo 'Mock candidate verified. Publication is simulated in the integration suite.' >> "$GITHUB_STEP_SUMMARY"
+  opencode-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix "$RUNNER_TEMP/opencode" --ignore-scripts --no-audit --no-fund opencode-linux-x64@1.19.6
+      - env:
+          AGENTSHIP_TEST_OPENCODE: '1'
+          GITHUB_TOKEN: agentship-test-canary
+          AGENTSHIP_INTERNAL_TOKEN: agentship-test-canary
+          CLOUDFLARE_API_TOKEN: agentship-test-canary
+        run: |
+          export OPENCODE_BIN="$RUNNER_TEMP/opencode/node_modules/opencode-linux-x64/bin/opencode"
+          node --test test/opencode.test.mjs

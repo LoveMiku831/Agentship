@@ -1,23 +1,55 @@
-# AgentShip v0.1
+# AgentShip v1.0
 
-A minimal, cost-conscious AI coding pipeline: manually dispatch a task, generate a patch, verify it on a fresh runner, and publish a pull request for manual review. No automatic merging.
+AgentShip 把手动工单和 Linear 工单送进同一套开发流水线。它选择模型、预留预算、生成并验证补丁，必要时有限修复，然后发布 GitHub PR。主分支由人审核合并，合并后的构建由 Cloudflare Pages 发布。
 
-## 工作栈
-Node.js 22、原生 JavaScript/HTML、Node 内置测试、GitHub Actions、OpenAI Codex Action。无第三方项目依赖；先实现闭环，再扩展 React/TypeScript、Linear、D1 和 Cloudflare。
+**MicroLearn AI** 是随仓库提供的演示产品，包含 3 个单元、12 节原创微课、答题反馈和本地学习进度。
 
-## 安装
-1. 将 ZIP 内的所有文件（包括 `.github`）复制到 GitHub 仓库根目录并提交到 `main`。
-2. Settings > Secrets and variables > Actions：添加 `OPENAI_API_KEY`（OpenAI API 项目需启用计费）。可选 repository variable `AGENTSHIP_MODEL` 指定你的 API 项目支持的 Codex 模型，默认 `gpt-5.4-mini`。
-3. Settings > Actions > General：启用 Allow GitHub Actions to create and approve pull requests。默认 token 权限保持只读。
-4. Actions > AgentShip - task to PR > Run workflow，选择 main；输入以下任务。
+![MicroLearn AI 在 Chromium 中的课程首页](docs/delivery/microlearn.png)
 
-`Change the headline from Hello AgentShip to Hello AI Pipeline. Update the relevant test. Keep unrelated code unchanged.`
+## 启动与验证
 
-5. 检查 code、verify、publish 三个作业。PR 创建后检查 Files changed 和 CI；如果 CI 等待审批，人工批准运行。只有审核后才合并。
-6. 建议设置 main 分支规则，要求 PR 和 CI；个人仓库若无其他审阅者，不要强制必须有其他用户批准自己的 PR。
+使用 Node 22.12+ 的 22 LTS 或 Node 24 LTS，以及 npm 和 Git。
 
-## 本地测试
-`npm run check`（Node 22+）；网页可通过 `npm run dev` 启动（需 Python 3），访问 http://localhost:8080/app/。
+```sh
+git clone https://github.com/LoveMiku831/Agentship.git
+cd Agentship
+npm ci --ignore-scripts
+npm run dev
+```
 
-## 边界
-仅手动触发；模型一次调用流程，不自动重试或升级。15 分钟超时不是硬金额上限。模型 API 计费独立于 ChatGPT 订阅；建议在专用 API 项目中设置预算提醒。只允许修改三个现有文件。测试通过不代表安全或符合产品需求：AI 可以改测试，必须人工审查。Action 使用版本标签，正式环境建议固定经过审计的 commit SHA。当前没有 Linear webhook、成本账本或生产部署。
+Vite 默认在 `http://127.0.0.1:5173` 提供产品页面。
+
+```sh
+npm run check
+npm run test:integration
+npx playwright install chromium
+npm run test:e2e
+npm run smoke:mock
+```
+
+以上命令可在无外部账号密钥时运行。准备真实接单、自动开 PR 和 Pages 时，先核对 [配置指南](docs/setup.md) 和 [验收证据](docs/ACCEPTANCE.md)。真实用量、自动生成的产品 PR 和生产发布目前为 `BLOCKED_EXTERNAL`。
+
+## 流水线
+
+```mermaid
+flowchart LR
+  L[Linear Ready] --> W[Worker 与 D1]
+  H[GitHub 手动工单] --> W
+  W --> A[模型规划与编码]
+  A --> V[隔离验证]
+  V -->|可修复失败| A
+  V -->|通过| P[创建 GitHub PR]
+  P --> R[人工审核合并]
+  R --> C[Pages 构建与发布]
+  C --> W
+```
+
+- 应用使用 React 19.3、TypeScript 5.9 和 Vite 7.3。Worker 使用 TypeScript、D1 和 Wrangler 4.173。质量门禁使用 ESLint、Vitest、Node Test Runner 和 Playwright。
+- GitHub Actions 通过固定的 Codex Action v1.9 或隔离的 OpenCode 1.19.6 执行编码。规划支持 Responses 和兼容 Chat Completions。simple 跳过规划。用 `npm run setup:models` 配置供应商、模型、推理参数与费率，用 `npm run models:check -- --static` 预检。 [模型配置指南](docs/setup.md#配置模型供应商)
+- D1 以美元百万分之一为单位预留额度，每月 USD 20 提醒、USD 40 停止新阶段。单工单预留上限为 USD 0.20 / 0.80 / 3.00。用量未知的编码保留预留额度。模型可能在一次阶段内产生多次请求，供应商账单仍需独立核对。 [OpenAI 费率](https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true)
+
+[流水线架构](docs/architecture.md) · [配置与继续验收](docs/setup.md) · [演示脚本](docs/demo.md) · [里程碑](docs/STATUS.md) · [实施 PR #2](https://github.com/LoveMiku831/Agentship/pull/2) · [GitHub Actions](https://github.com/LoveMiku831/Agentship/actions)
+
+## English summary
+
+AgentShip processes structured manual or Linear tasks through a budgeted Codex workflow. It verifies text patches on isolated runners, opens GitHub pull requests for human review, and tracks production deployment by commit SHA. MicroLearn AI is the bundled learning app. The offline suite runs without service credentials. See the acceptance matrix for production prerequisites.

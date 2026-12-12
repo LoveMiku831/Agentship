@@ -1,1 +1,47 @@
-{"name":"agentship-starter","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs","check":"node --check app/greeting.mjs && node --check scripts/check-patch.mjs && npm test","dev":"python3 -m http.server 8080"},"engines":{"node":">=22"}}
+{
+  "name": "agentship",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/microlearn",
+    "services/dispatcher"
+  ],
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @agentship/microlearn --",
+    "lint": "eslint apps/microlearn/src apps/microlearn/e2e",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "vitest run --root apps/microlearn src && node --test test/*.test.mjs",
+    "build": "npm run build -w @agentship/microlearn",
+    "test:e2e": "playwright test",
+    "test:integration": "node --test test/integration/*.test.mjs",
+    "worker:dev": "npm run dev -w @agentship/dispatcher",
+    "worker:migrate:local": "npm run migrate:local -w @agentship/dispatcher",
+    "smoke:mock": "node --test --test-name-pattern=smoke:mock test/integration/dispatcher.test.mjs",
+    "smoke:live": "node scripts/smoke-live.mjs",
+    "setup:check": "node scripts/setup-check.mjs",
+    "setup:models": "node scripts/model-cli.mjs setup",
+    "models:list": "node scripts/model-cli.mjs list",
+    "models:check": "node scripts/model-cli.mjs check",
+    "setup:cloudflare": "node scripts/setup-cloudflare.mjs",
+    "setup:linear": "node scripts/setup-linear.mjs",
+    "report:cost": "node scripts/report-cost.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261210.1",
+    "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.56.0",
+    "@types/node": "22.20.8",
+    "esbuild": "0.27.3",
+    "eslint": "^9.39.0",
+    "miniflare": "5.20261208.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1"
+  }
+}

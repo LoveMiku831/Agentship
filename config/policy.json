@@ -1,0 +1,183 @@
+{
+  "version": 2,
+  "scope": {
+    "files": [],
+    "directories": [
+      "apps/microlearn/src/"
+    ],
+    "extensions": [
+      ".css",
+      ".html",
+      ".js",
+      ".json",
+      ".md",
+      ".mjs",
+      ".ts",
+      ".tsx"
+    ],
+    "allowDelete": false,
+    "maxBytes": 250000,
+    "maxFiles": 12
+  },
+  "budget": {
+    "warning": 20000000,
+    "limit": 40000000,
+    "routes": {
+      "simple": {
+        "cap": 200000,
+        "plan": null,
+        "code": {
+          "effort": "low",
+          "reserve": 100000,
+          "model": "cheap"
+        },
+        "repairs": [
+          {
+            "effort": "low",
+            "reserve": 40000,
+            "model": "cheap"
+          },
+          {
+            "effort": "medium",
+            "reserve": 60000,
+            "model": "strong"
+          }
+        ]
+      },
+      "medium": {
+        "cap": 800000,
+        "plan": {
+          "effort": "medium",
+          "reserve": 120000,
+          "model": "strong-plan"
+        },
+        "code": {
+          "effort": "medium",
+          "reserve": 310000,
+          "model": "cheap"
+        },
+        "repairs": [
+          {
+            "effort": "medium",
+            "reserve": 130000,
+            "model": "cheap"
+          },
+          {
+            "effort": "medium",
+            "reserve": 240000,
+            "model": "strong"
+          }
+        ]
+      },
+      "complex": {
+        "cap": 3000000,
+        "plan": {
+          "effort": "high",
+          "reserve": 350000,
+          "model": "strong-plan"
+        },
+        "code": {
+          "effort": "medium",
+          "reserve": 1450000,
+          "model": "strong"
+        },
+        "repairs": [
+          {
+            "effort": "medium",
+            "reserve": 1200000,
+            "model": "strong"
+          }
+        ]
+      }
+    }
+  },
+  "providers": {
+    "openai": {
+      "kind": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "secret": "OPENAI_API_KEY",
+      "protocol": "responses",
+      "discovery": true
+    }
+  },
+  "defaults": {
+    "plan": "strong-plan",
+    "code": "cheap",
+    "repair": "cheap",
+    "escalation": "strong"
+  },
+  "models": {
+    "cheap": {
+      "provider": "openai",
+      "id": "gpt-5.4-mini",
+      "backend": "codex",
+      "enabled": true,
+      "timeoutMs": 840000,
+      "capabilities": {
+        "planning": true,
+        "tools": true,
+        "json": "schema",
+        "reasoning": "effort",
+        "usage": "standard"
+      },
+      "price": {
+        "input": 750000,
+        "output": 4500000,
+        "cacheRead": 75000,
+        "cacheWrite": null,
+        "maxStandardInput": 270000,
+        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
+        "verified": "2026-12-13",
+        "reasoning": "included"
+      }
+    },
+    "strong": {
+      "provider": "openai",
+      "id": "gpt-5.4",
+      "backend": "codex",
+      "enabled": true,
+      "timeoutMs": 840000,
+      "capabilities": {
+        "planning": true,
+        "tools": true,
+        "json": "schema",
+        "reasoning": "effort",
+        "usage": "standard"
+      },
+      "price": {
+        "input": 5000000,
+        "output": 30000000,
+        "cacheRead": 500000,
+        "cacheWrite": null,
+        "maxStandardInput": 270000,
+        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
+        "verified": "2026-12-13",
+        "reasoning": "included"
+      }
+    },
+    "strong-plan": {
+      "provider": "openai",
+      "id": "gpt-5.4",
+      "backend": "none",
+      "enabled": true,
+      "timeoutMs": 80000,
+      "capabilities": {
+        "planning": true,
+        "tools": true,
+        "json": "schema",
+        "reasoning": "effort",
+        "usage": "standard"
+      },
+      "price": {
+        "input": 5000000,
+        "output": 30000000,
+        "cacheRead": 500000,
+        "cacheWrite": null,
+        "maxStandardInput": 270000,
+        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
+        "verified": "2026-12-13",
+        "reasoning": "included"
+      }
+    }
+  }
+}
