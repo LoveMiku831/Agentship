@@ -7,13 +7,15 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     "GITHUB_REPOSITORY": "LoveMiku831/Agentship",
+    "AGENTSHIP_PAGES_URL": "",
     "LINEAR_TEAM_ID": "",
     "LINEAR_PROJECT_ID": "",
     "LINEAR_READY_STATE_ID": "",
     "LINEAR_READY_LABEL_ID": "",
     "LINEAR_SIMPLE_LABEL_ID": "",
     "LINEAR_MEDIUM_LABEL_ID": "",
-    "LINEAR_COMPLEX_LABEL_ID": ""
+    "LINEAR_COMPLEX_LABEL_ID": "",
+    "LINEAR_DONE_STATE_ID": ""
   },
   "d1_databases": [{
     "binding": "DB",

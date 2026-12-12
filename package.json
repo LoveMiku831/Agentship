@@ -20,6 +20,7 @@
     "test:integration": "node --test test/*.integration.test.mjs",
     "worker:dev": "npm run dev -w @agentship/dispatcher",
     "worker:migrate:local": "npm run migrate:local -w @agentship/dispatcher",
+    "setup:cloudflare": "node scripts/setup-cloudflare.mjs",
     "setup:linear": "node scripts/setup-linear.mjs",
     "report:cost": "node scripts/report-cost.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"

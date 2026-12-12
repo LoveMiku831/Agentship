@@ -11,3 +11,5 @@
 - Responses API 规划记录供应商 token 并按费率估算。Codex Action 的最终答复不作为用量来源，编码和修复保留预留金额并标记 unknown。用量准确性与 API key 兼容性需小额 live 验证。
 
 - Actions 的候选质量门禁在隔离的禁网 Docker 容器运行，发布作业仅复验补丁与哈希并提交 Git 对象。Worker 回调密钥放在 agentship-control GitHub Environment，仅可信作业引用。当前 Windows 主机没有 Docker，容器路径需要 Actions 工作流验收。
+
+- 生产发布使用经验证的静态 artifact 和独立 pages-production Environment。Worker 按 GitHub 确认的 PR merge SHA 与线上版本的祖先关系回写；公开版本健康轮询可补偿丢失的成功回调。

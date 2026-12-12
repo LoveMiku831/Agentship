@@ -14,3 +14,5 @@
 - A06/A07/A08/A09/A18 · M4 · `node --test test/models.test.mjs` 退出 0，4 项通过；`npm run test:integration` 退出 0，4 项通过；Wrangler 应用费用表和触发器成功。D1 并发只授权一次，规划用量按原月结算，编码未知保留全额，余额不足不授权。真实收费样本为 0。
 
 - A10/A11 · M5 · `npm run check` 退出 0（3 个 Vitest、14 个 Node 用例、构建通过）。模拟产品断言失败后从原补丁修复并验证成功；重复错误可升级一次，两次修复后停止；越界和非业务失败不进入修复。actionlint 1.7.12 退出 0。
+
+- A16 · M6 · `node --test test/deploy.test.mjs` 退出 0（3 项），`npm run test:integration` 退出 0（5 项）。覆盖 stale/非 main、站点故障、版本 SHA 不匹配、回调重试、squash/普通合并祖先、未合并工单隔离和健康轮询补偿。本地部署表迁移与 actionlint 通过。

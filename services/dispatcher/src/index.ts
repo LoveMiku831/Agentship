@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { normalizeTicket, validJobId, validSha } from '../../../scripts/ticket.mjs';
 import { insertTicket, tick } from './queue';
 import { budgetSummary, recordStage } from './budget';
+import { recordDeployment } from './deployments';
 import { ApiError, minute } from './types';
 import type { Env, Job, Ticket } from './types';
 
@@ -147,6 +148,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   }
   if (request.method !== 'POST') throw new ApiError('METHOD', 405);
   const body = parseBody(await rawBody(request, 32_000));
+  if (path === '/internal/deployments') {
+    return json(await recordDeployment(env, { ...runIdentity(body), sha: body.sha, status: body.status, url: body.url }));
+  }
   if (path === '/internal/jobs/manual') {
     const { runId } = runIdentity(body);
     let ticket: Ticket;

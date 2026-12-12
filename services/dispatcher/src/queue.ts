@@ -2,6 +2,7 @@ import { normalizeTicket, policy, validSha } from '../../../scripts/ticket.mjs';
 import { dispatch, getIssue, notifyLinear, readPull, readRun } from './adapters';
 import type { Issue } from './adapters';
 import { ApiError, minute } from './types';
+import { reconcileDeployments } from './deployments';
 import type { Env, Job, Ticket } from './types';
 
 const maxAttempts = 4;
@@ -203,5 +204,6 @@ export async function tick(env: Env) {
   await processDeliveries(env);
   await reconcile(env);
   await dueDispatch(env);
+  await reconcileDeployments(env);
   await sendNotifications(env);
 }

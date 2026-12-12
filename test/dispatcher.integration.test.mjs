@@ -12,7 +12,8 @@ const settings = {
   GITHUB_REPOSITORY: 'fixture/agentship', GITHUB_DISPATCH_TOKEN: 'github-fixture',
   AGENTSHIP_INTERNAL_TOKEN: 'internal-fixture', LINEAR_API_KEY: 'linear-fixture',
   LINEAR_WEBHOOK_SECRET: 'signing-fixture', LINEAR_TEAM_ID: 'team', LINEAR_PROJECT_ID: 'project',
-  LINEAR_READY_STATE_ID: 'ready', LINEAR_READY_LABEL_ID: 'ai-ready', LINEAR_SIMPLE_LABEL_ID: 'ai-simple'
+  LINEAR_READY_STATE_ID: 'ready', LINEAR_READY_LABEL_ID: 'ai-ready', LINEAR_SIMPLE_LABEL_ID: 'ai-simple',
+  AGENTSHIP_PAGES_URL: 'https://pages.example.test', LINEAR_DONE_STATE_ID: 'done'
 };
 const baseSha = 'a'.repeat(40);
 const issue = (overrides = {}) => ({
@@ -32,16 +33,26 @@ async function fixture(t) {
   const persist = await mkdtemp(join(tmpdir(), 'agentship-d1-'));
   const mocks = {
     issues: new Map(), dispatches: [], comments: [], failComments: false, dispatchStatus: 204,
-    runs: [], pull: null
+    runs: [], pull: null, pagesSha: null, mainSha: null, included: new Set(), stateChanges: []
   };
   const outboundService = async request => {
     const url = new URL(request.url);
+    if (url.hostname === 'pages.example.test') {
+      if (url.pathname === '/version.json') {
+        return mocks.pagesSha ? Response.json({ sha: mocks.pagesSha }) : new Response(null, { status: 503 });
+      }
+      return new Response('MicroLearn');
+    }
     if (url.hostname === 'api.linear.app') {
       const { query, variables } = await request.json();
       if (query.includes('AgentShipIssue')) return Response.json({ data: { issue: mocks.issues.get(variables.id) ?? null } });
       if (query.includes('AgentShipComments')) return Response.json({ data: {
         issue: { comments: { nodes: mocks.comments.map(body => ({ body })) }, state: { id: 'ready' } }
       } });
+      if (query.includes('AgentShipDone')) {
+        mocks.stateChanges.push(variables);
+        return Response.json({ data: { issueUpdate: { success: true } } });
+      }
       if (query.includes('AgentShipComment')) {
         if (mocks.failComments) return new Response(null, { status: 429 });
         mocks.comments.push(variables.body);
@@ -49,6 +60,11 @@ async function fixture(t) {
       }
     }
     if (url.hostname === 'api.github.com') {
+      if (url.pathname.endsWith('/git/ref/heads/main')) return Response.json({ object: { sha: mocks.mainSha } });
+      if (url.pathname.includes('/compare/')) {
+        const comparison = url.pathname.split('/').at(-1);
+        return Response.json({ status: mocks.included.has(comparison) ? 'ahead' : 'diverged' });
+      }
       if (url.pathname.endsWith('/dispatches')) {
         mocks.dispatches.push(await request.json());
         return new Response(null, { status: mocks.dispatchStatus });
@@ -80,7 +96,7 @@ async function fixture(t) {
     await rm(persist, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
   });
   let db = await worker.getD1Database('DB');
-  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql'];
+  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql', '0003_deployments.sql'];
   for (const filename of migrations) {
     const sql = await readFile(`services/dispatcher/migrations/${filename}`, 'utf8');
     await db.batch(sql.replace(/^--.*$/gm, '').split(/;\s*(?=CREATE|ALTER|$)/).filter(statement => statement.trim()).map(statement => db.prepare(statement)));
@@ -245,4 +261,44 @@ test('the D1 ledger serializes stage authorization, settles real usage and retai
   const denied = await (await stage({ ...code, effort: 'low' }, '103')).json();
   assert.deepEqual(denied, { authorized: false, reason: 'BLOCKED_BUDGET' });
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS total FROM model_usage WHERE job_id = 'manual-103'").first()).total, 0);
+});
+
+test('Pages failures affect only merged ancestors and healthy production recovers a lost result callback', async t => {
+  const f = await fixture(t);
+  const rollout = baseSha;
+  const squash = 'b'.repeat(40);
+  const merge = 'c'.repeat(40);
+  const unrelated = 'd'.repeat(40);
+  f.mocks.mainSha = rollout;
+  f.mocks.included = new Set([`${squash}...${rollout}`, `${merge}...${rollout}`]);
+  const time = Date.now() - 5000;
+  for (const [id, state, sha, pr, source] of [
+    ['squashed', 'MERGED', squash, 1, 'linear'], ['merged', 'MERGED', merge, 2, 'manual'],
+    ['other', 'MERGED', unrelated, 3, 'manual'], ['review', 'PR_OPEN', null, 4, 'manual']
+  ]) {
+    await f.db.prepare(`INSERT INTO jobs (job_id, source, issue_id, revision_hash, ticket_json, status, merge_sha, pr_number,
+      pr_url, next_attempt_at, created_at, updated_at) VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, 0, ?, ?)`)
+      .bind(id, source, source === 'linear' ? randomUUID() : null, id, state, sha, pr,
+        `https://github.com/fixture/agentship/pull/${pr}`, time, time).run();
+  }
+  const callback = {
+    runId: '400', runAttempt: 1, sha: rollout, status: 'DEPLOY_FAILED', url: 'https://pages.example.test'
+  };
+  assert.equal((await f.send('/internal/deployments', { ...callback, url: 'https://other.example.test' })).status, 400);
+  assert.equal((await (await f.send('/internal/deployments', callback)).json()).duplicate, false);
+  assert.equal((await (await f.send('/internal/deployments', callback)).json()).duplicate, true);
+  assert.equal((await f.send('/internal/deployments', { ...callback, status: 'DEPLOYED' })).status, 409);
+  await f.scheduled();
+  async function state() {
+    const { results } = await f.db.prepare('SELECT job_id, status FROM jobs ORDER BY job_id').all();
+    return Object.fromEntries(results.map(row => [row.job_id, row.status]));
+  }
+  assert.deepEqual(await state(), { merged: 'DEPLOY_FAILED', other: 'MERGED', review: 'PR_OPEN', squashed: 'DEPLOY_FAILED' });
+  f.mocks.pagesSha = rollout;
+  await f.db.prepare('UPDATE jobs SET next_attempt_at = 0').run();
+  await f.scheduled();
+  assert.deepEqual(await state(), { merged: 'DEPLOYED', other: 'MERGED', review: 'PR_OPEN', squashed: 'DEPLOYED' });
+  assert.match(f.mocks.comments.at(-1), /pages\.example\.test/);
+  assert.equal(f.mocks.stateChanges.at(-1).state, 'done');
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM model_usage').first()).count, 0);
 });

@@ -5,6 +5,7 @@ export type Ticket = ReturnType<typeof normalizeTicket>;
 export interface Env {
   DB: D1Database;
   GITHUB_REPOSITORY: string;
+  AGENTSHIP_PAGES_URL?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   AGENTSHIP_INTERNAL_TOKEN?: string;
   LINEAR_API_KEY?: string;
