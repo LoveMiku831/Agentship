@@ -12,6 +12,6 @@
 | M5 有界修复与回写 | PASS_LOCAL | BLOCKED_EXTERNAL · 真实 Actions 模型任务待配置 |
 | M6 Pages 与健康检查 | PASS_LOCAL | BLOCKED_EXTERNAL · Pages 账号、生产 URL 与人工合并 |
 | M7 验收与预检 | PASS_LOCAL | BLOCKED_EXTERNAL · 尚无真实收费与生产样本 |
-| M8 | NOT_STARTED | 待实施 PR |
+| M8 GitHub 交付 | PASS_LOCAL | 待核实实施 PR 与远端 CI |
 
-下一步整理交付资料、重跑全量验收和创建实施 PR。见 [验收证据](ACCEPTANCE.md)。
+全量本地验收已完成。下一步确认实施 PR 的 GitHub CI。见 [验收证据](ACCEPTANCE.md)。

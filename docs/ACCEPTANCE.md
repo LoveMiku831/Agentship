@@ -43,3 +43,7 @@
 | 越界访问工作流 | scope 拒绝并保持零发布 | 离线验收通过 |
 
 生产验收由 [配置与继续验收](setup.md) 继续。
+
+## 最终本地复核
+
+锁文件洁净安装后重新执行 check、test:integration、test:e2e 和 smoke:mock，均退出 0。actionlint 1.7.12、`npm audit --omit=dev` 和 Wrangler Worker dry-run 打包退出 0，生产依赖审计输出 0 条漏洞。Chromium 实际页面见 [课程首页截图](delivery/microlearn.png)。
