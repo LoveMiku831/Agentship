@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import configuration from '../config/policy.json' with { type: 'json' };
 
-export const policy = JSON.parse(readFileSync(new URL('../config/policy.json', import.meta.url), 'utf8'));
+export const policy = configuration;
 export const hash = value => createHash('sha256').update(value).digest('hex');
 export const validSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 export const validJobId = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
@@ -41,7 +41,7 @@ export function normalizeTicket(input, scope = policy.scope) {
     /\b(credentials?|secrets?|authorization|authentication|payments?|stripe|production data|github actions|database migration)\b|鉴权|支付|凭据|生产数据|数据库迁移/i
       .test(`${title}\n${description}\n${acceptance.join('\n')}`);
   const complexity = ['simple', 'medium', 'complex'].includes(input.complexity) ? input.complexity : 'medium';
-  const revisionHash = hash(JSON.stringify([title, description, acceptance, [...new Set(requested)].sort()]));
+  const revisionHash = hash(JSON.stringify([title, description, acceptance, allowedScope]));
   return {
     jobId, source, issueId: source === 'linear' ? field(input.issueId, 80, 'issue ID') : null,
     identifier: field(input.identifier ?? jobId, 80, 'identifier'), title, description, acceptance,

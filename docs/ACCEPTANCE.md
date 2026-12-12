@@ -8,3 +8,5 @@
 - A02/A03 · M1 · `npm run check` 退出 0，4 项通过。临时 Git 仓库验证了合法新增文件、空补丁、越界、二进制、可执行模式和 symlink；模拟发布只创建一张 PR，失败验证保持零发布。
 
 - M2 · `npm run check` 退出 0（lint、类型检查、3 个产品单测、2 个 Git 用例和 Vite 生产构建）。`npm run test:e2e` 退出 0（3 个真实 Chromium 测试，包含 375px 、错误存储、完成后刷新）。构建位于 `apps/microlearn/dist`。
+
+- A04/A05 · M3 · `npm run test:integration` 退出 0（3 个 Miniflare/workerd + 本地 D1 用例）。覆盖签名、过期、跨团队/项目、状态、标签、重启持久化、重复投递/claim/result、Linear 429 和 GitHub 503 后已受理的恢复。Wrangler 本地迁移执行 8 条语句并成功，`npm run typecheck` 通过。

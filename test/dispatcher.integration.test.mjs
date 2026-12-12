@@ -1,0 +1,204 @@
+import { strict as assert } from 'node:assert';
+import { createHmac, randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { test } from 'node:test';
+import { build } from 'esbuild';
+import { Miniflare, Response } from 'miniflare';
+
+const settings = {
+  GITHUB_REPOSITORY: 'fixture/agentship', GITHUB_DISPATCH_TOKEN: 'github-fixture',
+  AGENTSHIP_INTERNAL_TOKEN: 'internal-fixture', LINEAR_API_KEY: 'linear-fixture',
+  LINEAR_WEBHOOK_SECRET: 'signing-fixture', LINEAR_TEAM_ID: 'team', LINEAR_PROJECT_ID: 'project',
+  LINEAR_READY_STATE_ID: 'ready', LINEAR_READY_LABEL_ID: 'ai-ready', LINEAR_SIMPLE_LABEL_ID: 'ai-simple'
+};
+const baseSha = 'a'.repeat(40);
+const issue = (overrides = {}) => ({
+  id: randomUUID(), identifier: 'LAB-1', title: 'Improve first course title',
+  description: '## Goal\nUpdate the first course title.\n\n## Scope\napps/microlearn/src/\n\n## Acceptance\n- Displays the new title\n- Progress works',
+  archivedAt: null, team: { id: 'team' }, project: { id: 'project' }, state: { id: 'ready' },
+  labels: { nodes: [{ id: 'ai-ready' }, { id: 'ai-simple' }] }, ...overrides
+});
+
+let bundle;
+async function fixture(t) {
+  bundle ??= build({
+    entryPoints: ['services/dispatcher/src/index.ts'], platform: 'node', format: 'esm', bundle: true,
+    target: 'es2022', write: false
+  }).then(result => result.outputFiles[0].text);
+  const script = await bundle;
+  const persist = await mkdtemp(join(tmpdir(), 'agentship-d1-'));
+  const mocks = {
+    issues: new Map(), dispatches: [], comments: [], failComments: false, dispatchStatus: 204,
+    runs: [], pull: null
+  };
+  const outboundService = async request => {
+    const url = new URL(request.url);
+    if (url.hostname === 'api.linear.app') {
+      const { query, variables } = await request.json();
+      if (query.includes('AgentShipIssue')) return Response.json({ data: { issue: mocks.issues.get(variables.id) ?? null } });
+      if (query.includes('AgentShipComments')) return Response.json({ data: {
+        issue: { comments: { nodes: mocks.comments.map(body => ({ body })) }, state: { id: 'ready' } }
+      } });
+      if (query.includes('AgentShipComment')) {
+        if (mocks.failComments) return new Response(null, { status: 429 });
+        mocks.comments.push(variables.body);
+        return Response.json({ data: { commentCreate: { success: true } } });
+      }
+    }
+    if (url.hostname === 'api.github.com') {
+      if (url.pathname.endsWith('/dispatches')) {
+        mocks.dispatches.push(await request.json());
+        return new Response(null, { status: mocks.dispatchStatus });
+      }
+      if (url.pathname.endsWith('/agentship.yml/runs')) return Response.json({ workflow_runs: mocks.runs });
+      if (url.pathname.includes('/actions/runs/')) return Response.json(mocks.runs.find(run => run.id === Number(url.pathname.split('/').at(-1))));
+      if (url.pathname.endsWith('/pulls')) return Response.json(mocks.pull ? [mocks.pull] : []);
+      if (url.pathname.includes('/pulls/')) return mocks.pull ? Response.json(mocks.pull) : new Response(null, { status: 404 });
+    }
+    return Response.json({ error: 'Unexpected HTTP mock request' }, { status: 500 });
+  };
+  const create = () => new Miniflare({
+    resourcePersistencePath: persist, unsafeTriggerHandlers: true, enableDevRegistry: false,
+    workers: [{
+      config: {
+        name: 'dispatcher', compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_compat'],
+        manifest: { mainModule: 'worker.mjs', modules: { 'worker.mjs': { type: 'esm', contents: script } } },
+        env: {
+          ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, { type: 'text', value }])),
+          DB: { type: 'd1', id: 'fixture' }
+        }
+      },
+      dev: { outboundService: { type: 'fetcher', handler: outboundService } }
+    }]
+  });
+  let worker = create();
+  t.after(async () => {
+    await worker.dispose();
+    await rm(persist, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+  });
+  let db = await worker.getD1Database('DB');
+  const migrations = ['0001_dispatcher.sql'];
+  for (const filename of migrations) {
+    const sql = await readFile(`services/dispatcher/migrations/${filename}`, 'utf8');
+    await db.batch(sql.split(';').filter(statement => statement.trim()).map(statement => db.prepare(statement)));
+  }
+  return {
+    mocks, get db() { return db; },
+    async restart() {
+      await worker.dispose();
+      worker = create();
+      db = await worker.getD1Database('DB');
+    },
+    async scheduled() {
+      return (await worker.getWorker()).scheduled({ cron: '*/5 * * * *' });
+    },
+    send(path, body, token = settings.AGENTSHIP_INTERNAL_TOKEN) {
+      return worker.dispatchFetch(`http://worker.test${path}`, {
+        method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body)
+      });
+    },
+    webhook(data, options = {}) {
+      const body = JSON.stringify({
+        action: options.action ?? 'update', type: options.type ?? 'Issue',
+        data: { id: data.id }, webhookTimestamp: options.at ?? Date.now()
+      });
+      const signature = createHmac('sha256', settings.LINEAR_WEBHOOK_SECRET).update(body).digest('hex');
+      return worker.dispatchFetch('http://worker.test/webhooks/linear', {
+        method: 'POST', body, headers: {
+          'linear-signature': options.signature ?? signature, 'linear-delivery': options.delivery ?? randomUUID()
+        }
+      });
+    }
+  };
+}
+
+async function eventually(read, predicate) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const value = await read();
+    if (predicate(value)) return value;
+    await sleep(50);
+  }
+  assert.fail('Timed out waiting for dispatcher');
+}
+
+test('authenticates Linear deliveries and ignores ineligible issues before dispatch', async t => {
+  const f = await fixture(t);
+  const ready = issue();
+  assert.equal((await f.webhook(ready, { signature: '0'.repeat(64) })).status, 401);
+  assert.equal((await f.webhook(ready, { at: Date.now() - 80_000 })).status, 401);
+  assert.deepEqual(await (await f.webhook(ready, { type: 'Comment' })).json(), { ignored: true });
+  for (const entry of [
+    issue({ team: { id: 'other' } }), issue({ project: { id: 'other' } }),
+    issue({ state: { id: 'backlog' } }), issue({ labels: { nodes: [] } })
+  ]) {
+    f.mocks.issues.set(entry.id, entry);
+    assert.equal((await f.webhook(entry)).status, 202);
+  }
+  await eventually(() => f.db.prepare("SELECT COUNT(*) AS total FROM deliveries WHERE status = 'IGNORED'").first(), row => row?.total === 4);
+  assert.equal(f.mocks.dispatches.length, 0);
+  assert.equal((await f.send('/internal/jobs/manual', {}, 'invalid')).status, 401);
+});
+
+test('persists and deduplicates deliveries, revisions, claims, results and Linear comments', async t => {
+  const f = await fixture(t);
+  const entry = issue();
+  f.mocks.issues.set(entry.id, entry);
+  const delivery = randomUUID();
+  assert.equal((await f.webhook(entry, { delivery })).status, 202);
+  assert.equal((await (await f.webhook(entry, { delivery })).json()).duplicate, true);
+  await f.webhook(entry);
+  await eventually(() => f.db.prepare("SELECT COUNT(*) AS total FROM deliveries WHERE status = 'PROCESSED'").first(), row => row?.total === 2);
+  await eventually(() => Promise.resolve(f.mocks.dispatches.length), count => count === 1);
+  const { inputs, ref } = f.mocks.dispatches[0];
+  assert.equal(ref, 'main');
+  const id = inputs.job_id;
+  await f.restart();
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS total FROM jobs').first()).total, 1);
+  const claim = { runId: '10', runAttempt: 1, baseSha };
+  const claims = await Promise.all([f.send(`/internal/jobs/${id}/claim`, claim), f.send(`/internal/jobs/${id}/claim`, claim)]);
+  assert.deepEqual(claims.map(response => response.status).sort(), [200, 409]);
+  const ticket = (await claims.find(response => response.status === 200).json()).ticket;
+  assert.deepEqual(ticket.acceptance, ['Displays the new title', 'Progress works']);
+  assert.equal(ticket.complexity, 'simple');
+  const outcome = { ...claim, status: 'PR_OPEN', eventId: 'run:10:result', prNumber: 7 };
+  assert.equal((await f.send(`/internal/jobs/${id}/result`, { ...outcome, runId: '11' })).status, 409);
+  const accepted = await f.send(`/internal/jobs/${id}/result`, outcome);
+  assert.deepEqual(await accepted.json(), { accepted: true, duplicate: false });
+  assert.equal((await (await f.send(`/internal/jobs/${id}/result`, outcome)).json()).duplicate, true);
+  f.mocks.pull = { number: 7, state: 'open', base: { ref: 'main' }, head: { ref: `agent/${id}`, repo: { full_name: 'fixture/agentship' } } };
+  f.mocks.failComments = true;
+  await f.scheduled();
+  assert.equal(f.mocks.comments.length, 0);
+  f.mocks.failComments = false;
+  await f.db.prepare('UPDATE jobs SET next_notify_at = 0').run();
+  await f.scheduled();
+  await f.scheduled();
+  assert.equal(f.mocks.comments.length, 1);
+  assert.match(f.mocks.comments[0], /pull\/7/);
+  f.mocks.pull.state = 'closed';
+  await f.db.prepare('UPDATE jobs SET next_attempt_at = 0').run();
+  await f.scheduled();
+  assert.equal((await f.db.prepare('SELECT status FROM jobs').first()).status, 'CANCELED');
+});
+
+test('a temporarily failed dispatch is reconciled when GitHub already accepted it', async t => {
+  const f = await fixture(t);
+  const entry = issue();
+  f.mocks.issues.set(entry.id, entry);
+  f.mocks.dispatchStatus = 503;
+  await f.webhook(entry);
+  await eventually(() => f.db.prepare("SELECT * FROM jobs WHERE status = 'DISPATCHING'").first(),
+    row => row && f.mocks.dispatches.length === 1 && row.next_attempt_at - row.updated_at < 4 * 60_000);
+  const id = f.mocks.dispatches[0].inputs.job_id;
+  f.mocks.runs.push({ id: 55, status: 'queued', conclusion: null, display_title: `AgentShip ${id}` });
+  await f.db.prepare('UPDATE jobs SET next_attempt_at = 0').run();
+  await f.scheduled();
+  assert.equal(f.mocks.dispatches.length, 1);
+  assert.equal((await f.db.prepare('SELECT run_id FROM jobs').first()).run_id, '55');
+  const input = { runId: '55', runAttempt: 1, baseSha };
+  assert.equal((await f.send(`/internal/jobs/${id}/claim`, { ...input, runId: '56' })).status, 409);
+  assert.equal((await f.send(`/internal/jobs/${id}/claim`, input)).status, 200);
+});
