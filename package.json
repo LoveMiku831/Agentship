@@ -21,6 +21,7 @@
     "worker:dev": "npm run dev -w @agentship/dispatcher",
     "worker:migrate:local": "npm run migrate:local -w @agentship/dispatcher",
     "setup:linear": "node scripts/setup-linear.mjs",
+    "report:cost": "node scripts/report-cost.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {

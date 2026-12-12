@@ -1,10 +1,18 @@
 name: AgentShip - task to PR
+run-name: AgentShip ${{ inputs.job_id || format('manual-{0}', github.run_id) }}
 on:
   workflow_dispatch:
     inputs:
+      job_id:
+        description: Dispatcher job ID (reserved for Linear)
+        type: string
+      mode:
+        description: Mock and live modes; smoke requires explicit repository opt-in
+        type: choice
+        options: [mock, live, smoke]
+        default: mock
       task:
         description: Product task title
-        required: true
         type: string
       description:
         description: Product goal, scope and constraints
@@ -19,18 +27,18 @@ on:
         default: simple
 permissions:
   contents: read
-concurrency:
-  group: agentship-product
-  cancel-in-progress: false
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      model: ${{ steps.prepare.outputs.model }}
-      effort: ${{ steps.prepare.outputs.effort }}
-      risk: ${{ steps.prepare.outputs.risk }}
+      job: ${{ steps.prepare.outputs.jobId }}
+      mode: ${{ steps.prepare.outputs.mode }}
+      state: ${{ steps.prepare.outputs.state }}
+      claimed: ${{ steps.prepare.outputs.claimed }}
+      plan: ${{ steps.plan.outputs.state }}
+      plan_reason: ${{ steps.plan.outputs.reason }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,19 +49,59 @@ jobs:
           node-version: '22'
       - id: prepare
         env:
+          LINEAR_JOB_ID: ${{ inputs.job_id }}
+          TASK_MODE: ${{ inputs.mode }}
           TASK_TITLE: ${{ inputs.task }}
           TASK_DESCRIPTION: ${{ inputs.description }}
           TASK_ACCEPTANCE: ${{ inputs.acceptance }}
           TASK_COMPLEXITY: ${{ inputs.complexity }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+          AGENTSHIP_ALLOW_UNMETERED_SMOKE: ${{ vars.AGENTSHIP_ALLOW_UNMETERED_SMOKE }}
         run: node scripts/agent-run.mjs prepare "$RUNNER_TEMP/prepared"
-      - uses: actions/upload-artifact@v4
+      - id: plan
+        if: steps.prepare.outputs.state == 'READY'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/agent-run.mjs plan "$RUNNER_TEMP/prepared"
+      - if: steps.plan.outputs.state == 'READY'
+        uses: actions/upload-artifact@v4
         with:
           name: prepared
           path: ${{ runner.temp }}/prepared/
           retention-days: 1
-  code:
+  authorize:
     needs: prepare
-    if: needs.prepare.outputs.risk == 'product' && vars.AGENTSHIP_ALLOW_UNMETERED_SMOKE == 'true'
+    if: needs.prepare.outputs.plan == 'READY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      allowed: ${{ steps.stage.outputs.authorized }}
+      reason: ${{ steps.stage.outputs.reason }}
+      model: ${{ steps.stage.outputs.model }}
+      effort: ${{ steps.stage.outputs.effort }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: ${{ runner.temp }}/prepared
+      - id: stage
+        env:
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/agent-run.mjs authorize "$RUNNER_TEMP/prepared"
+  code:
+    needs: [prepare, authorize]
+    if: needs.authorize.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -68,11 +116,14 @@ jobs:
         with:
           name: prepared
           path: ${{ runner.temp }}/prepared
-      - uses: openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6 # v1.9
+      - if: needs.prepare.outputs.mode == 'mock'
+        run: node scripts/agent-run.mjs mock "$RUNNER_TEMP/prepared"
+      - if: needs.prepare.outputs.mode != 'mock'
+        uses: openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6 # v1.9
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          model: ${{ needs.prepare.outputs.model }}
-          effort: ${{ needs.prepare.outputs.effort }}
+          model: ${{ needs.authorize.outputs.model }}
+          effort: ${{ needs.authorize.outputs.effort }}
           sandbox: workspace-write
           safety-strategy: drop-sudo
           prompt-file: ${{ runner.temp }}/prepared/prompt.md
@@ -86,6 +137,9 @@ jobs:
     needs: code
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+      failure: ${{ steps.check.outputs.failure }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -112,12 +166,15 @@ jobs:
           path: ${{ runner.temp }}/prepared/check-result.json
           retention-days: 1
   publish:
-    needs: verify
+    needs: [prepare, authorize, verify]
+    if: needs.verify.outputs.status == 'PASS' && needs.prepare.outputs.mode != 'mock'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      pr: ${{ steps.publish.outputs.pr }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -138,11 +195,50 @@ jobs:
         with:
           name: verification
           path: ${{ runner.temp }}/prepared
-      - name: Publish verified candidate
+      - id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          CODER_MODEL: ${{ needs.authorize.outputs.model }}
+          UNMETERED: ${{ needs.prepare.outputs.mode == 'smoke' }}
+        run: node scripts/agent-run.mjs publish "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
+  report:
+    needs: [prepare, authorize, code, verify, publish]
+    if: always() && needs.prepare.outputs.claimed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - env:
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+          CLAIMED_JOB_ID: ${{ needs.prepare.outputs.job }}
+          PR_NUMBER: ${{ needs.publish.outputs.pr }}
+          VERIFICATION: ${{ needs.verify.outputs.status }}
+          CHECK_FAILURE: ${{ needs.verify.outputs.failure }}
+          ROUTE_STATE: ${{ needs.prepare.outputs.state }}
+          PLAN_STATE: ${{ needs.prepare.outputs.plan }}
+          PLAN_REASON: ${{ needs.prepare.outputs.plan_reason }}
+          AUTH_REASON: ${{ needs.authorize.outputs.reason }}
+          WAS_CANCELED: ${{ cancelled() }}
         run: |
-          if jq -e '.status == "NO_CHANGE"' "$RUNNER_TEMP/prepared/check-result.json" >/dev/null; then
-            exit 0
+          export RESULT_STATUS=FAILED RESULT_ERROR=WORKFLOW_FAILED
+          if [[ -n "$PR_NUMBER" ]]; then
+            export RESULT_STATUS=PR_OPEN RESULT_ERROR=
+          elif [[ "$WAS_CANCELED" == true ]]; then
+            export RESULT_STATUS=CANCELED RESULT_ERROR=
+          elif [[ "$ROUTE_STATE" == NEEDS_REVIEW ]]; then
+            export RESULT_STATUS=NEEDS_REVIEW RESULT_ERROR=SENSITIVE_SCOPE
+          elif [[ "$PLAN_STATE" == BLOCKED_BUDGET || "$AUTH_REASON" == BLOCKED_BUDGET ]]; then
+            export RESULT_STATUS=BLOCKED_BUDGET RESULT_ERROR=BUDGET_LIMIT
+          elif [[ "$VERIFICATION" == NO_CHANGE ]]; then
+            export RESULT_STATUS=NO_CHANGE RESULT_ERROR=
+          elif [[ -n "$CHECK_FAILURE$PLAN_REASON$AUTH_REASON" ]]; then
+            export RESULT_ERROR="${CHECK_FAILURE:-${PLAN_REASON:-$AUTH_REASON}}"
           fi
-          node scripts/agent-run.mjs publish "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
+          node scripts/agent-run.mjs report

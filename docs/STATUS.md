@@ -8,6 +8,7 @@
 | M1 工单到候选 PR | PASS_LOCAL | BLOCKED_EXTERNAL · 真实模型和工作流连跑待配置 |
 | M2 MicroLearn | PASS_LOCAL | 待生产部署 |
 | M3 Linear 与 D1 | PASS_LOCAL | BLOCKED_EXTERNAL · Linear 与 Cloudflare 凭据 |
-| M4–M8 | NOT_STARTED | 待核对 |
+| M4 路由与费用 | PASS_LOCAL | BLOCKED_EXTERNAL · API 账号与真实用量未验证 |
+| M5–M8 | NOT_STARTED | 待核对 |
 
-下一步将模型授权与费用纳入 D1。见 [验收证据](ACCEPTANCE.md)。
+下一步实现有界修复。见 [验收证据](ACCEPTANCE.md)。

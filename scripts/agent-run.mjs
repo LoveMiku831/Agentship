@@ -1,26 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applyCandidate, git } from './check-patch.mjs';
-import { normalizeTicket, policy, validJobId } from './ticket.mjs';
+import { validJobId } from './ticket.mjs';
+import { identity, outputs, planRun, prepareRun, readJson, reserveStage, workerCall, writeJson } from './control-plane.mjs';
 
-const json = path => JSON.parse(readFileSync(path, 'utf8'));
-const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2));
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-
-export function prepareManual(env, directory) {
-  const ticket = normalizeTicket({
-    jobId: `manual-${env.GITHUB_RUN_ID}`, source: 'manual', baseSha: env.GITHUB_SHA,
-    title: env.TASK_TITLE, description: env.TASK_DESCRIPTION || env.TASK_TITLE,
-    acceptance: env.TASK_ACCEPTANCE || 'All quality gates pass.',
-    complexity: env.TASK_COMPLEXITY || 'simple'
-  });
-  mkdirSync(directory, { recursive: true });
-  save(join(directory, 'ticket.json'), ticket);
-  writeFileSync(join(directory, 'prompt.md'), readFileSync('prompts/code.md', 'utf8') + '\n' + JSON.stringify(ticket));
-  return ticket;
-}
 
 export function verifyCandidate(cwd, patchPath, ticket, run = (command, args) =>
   spawnSync(command, args, { cwd, encoding: 'utf8', shell: process.platform === 'win32' })) {
@@ -115,29 +101,50 @@ async function main() {
   const cwd = process.cwd();
   const env = process.env;
   if (command === 'prepare') {
-    const ticket = prepareManual(env, directory);
-    const values = { model: policy.models.cheap, effort: policy.models.cheapEffort, risk: ticket.risk };
-    if (env.GITHUB_OUTPUT) {
-      const { appendFileSync } = await import('node:fs');
-      appendFileSync(env.GITHUB_OUTPUT, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
-    }
+    outputs(await prepareRun(env, directory));
     return;
   }
-  const ticket = json(join(directory, 'ticket.json'));
+  if (command === 'plan') {
+    const result = await planRun(env, directory);
+    outputs({ state: result.state, reason: result.reason ?? '', planned: result.planned ?? false });
+    return;
+  }
+  if (command === 'authorize') {
+    const result = await reserveStage(env, directory, env.STAGE ?? 'code', Number(env.ATTEMPT ?? '1'));
+    outputs({ authorized: result.authorized, reason: result.reason ?? '', model: result.model ?? '', effort: result.effort ?? '' });
+    return;
+  }
+  if (command === 'report') {
+    const jobId = env.CLAIMED_JOB_ID;
+    if (!validJobId(jobId)) throw new Error('REPORT_JOB_ID');
+    const prNumber = env.PR_NUMBER ? Number(env.PR_NUMBER) : undefined;
+    const run = identity(env);
+    await workerCall(env, `/internal/jobs/${jobId}/result`, {
+      ...run, prNumber, status: env.RESULT_STATUS, errorCode: env.RESULT_ERROR || undefined,
+      eventId: `${run.runId}:${run.runAttempt}:result`
+    });
+    return;
+  }
+  const ticket = readJson(join(directory, 'ticket.json'));
   const patchPath = resolve(patchArg ?? join(directory, 'candidate.patch'));
   if (command === 'export') {
     git(cwd, 'add', '-A');
     writeFileSync(patchPath, git(cwd, 'diff', '--cached', '--binary', '--no-ext-diff', ticket.baseSha, '--'));
+  } else if (command === 'mock') {
+    writeFileSync(join(cwd, 'apps/microlearn/src/agentship-mock.ts'), 'export const agentShipMock = true;\n');
   } else if (command === 'verify') {
     const result = verifyCandidate(cwd, patchPath, ticket);
-    save(join(directory, 'check-result.json'), result);
+    writeJson(join(directory, 'check-result.json'), result);
+    outputs({ status: result.status, failure: result.failure ?? '' });
     console.log(JSON.stringify({ status: result.status, failure: result.failure, exitCode: result.exitCode }));
     if (result.status === 'FAILED') process.exitCode = 1;
   } else if (command === 'publish') {
     const result = await publishCandidate({ cwd, patchPath, ticket,
-      verified: json(join(directory, 'check-result.json')), provider: github(cwd, env.GITHUB_REPOSITORY),
+      verified: readJson(join(directory, 'check-result.json')), provider: github(cwd, env.GITHUB_REPOSITORY),
+      details: env.CODER_MODEL ? `${env.CODER_MODEL}; ${env.UNMETERED === 'true' ? 'unmetered smoke' : 'unknown usage, reserved'}` : undefined,
       runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` });
-    save(join(directory, 'pull-result.json'), result);
+    writeJson(join(directory, 'pull-result.json'), result);
+    outputs({ pr: result.number });
   } else {
     throw new Error('Unknown AgentShip command');
   }

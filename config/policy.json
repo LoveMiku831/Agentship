@@ -2,8 +2,19 @@
   "version": 1,
   "scope": {
     "files": [],
-    "directories": ["apps/microlearn/src/"],
-    "extensions": [".css", ".html", ".js", ".json", ".md", ".mjs", ".ts", ".tsx"],
+    "directories": [
+      "apps/microlearn/src/"
+    ],
+    "extensions": [
+      ".css",
+      ".html",
+      ".js",
+      ".json",
+      ".md",
+      ".mjs",
+      ".ts",
+      ".tsx"
+    ],
     "allowDelete": false,
     "maxBytes": 250000,
     "maxFiles": 12
@@ -11,6 +22,97 @@
   "models": {
     "cheap": "gpt-5.4-mini",
     "strong": "gpt-5.4",
-    "cheapEffort": "low"
+    "prices": {
+      "gpt-5.4-mini": {
+        "input": 750000,
+        "output": 4500000,
+        "cacheRead": 75000,
+        "cacheWrite": null,
+        "maxStandardInput": 270000,
+        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
+        "verified": "2026-12-13"
+      },
+      "gpt-5.4": {
+        "input": 5000000,
+        "output": 30000000,
+        "cacheRead": 500000,
+        "cacheWrite": null,
+        "maxStandardInput": 270000,
+        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
+        "verified": "2026-12-13"
+      }
+    }
+  },
+  "budget": {
+    "warning": 20000000,
+    "limit": 40000000,
+    "routes": {
+      "simple": {
+        "cap": 200000,
+        "plan": null,
+        "code": {
+          "tier": "cheap",
+          "effort": "low",
+          "reserve": 100000
+        },
+        "repairs": [
+          {
+            "tier": "cheap",
+            "effort": "low",
+            "reserve": 40000
+          },
+          {
+            "tier": "strong",
+            "effort": "medium",
+            "reserve": 60000
+          }
+        ]
+      },
+      "medium": {
+        "cap": 800000,
+        "plan": {
+          "tier": "strong",
+          "effort": "medium",
+          "reserve": 120000
+        },
+        "code": {
+          "tier": "cheap",
+          "effort": "medium",
+          "reserve": 310000
+        },
+        "repairs": [
+          {
+            "tier": "cheap",
+            "effort": "medium",
+            "reserve": 130000
+          },
+          {
+            "tier": "strong",
+            "effort": "medium",
+            "reserve": 240000
+          }
+        ]
+      },
+      "complex": {
+        "cap": 3000000,
+        "plan": {
+          "tier": "strong",
+          "effort": "high",
+          "reserve": 350000
+        },
+        "code": {
+          "tier": "strong",
+          "effort": "medium",
+          "reserve": 1450000
+        },
+        "repairs": [
+          {
+            "tier": "strong",
+            "effort": "medium",
+            "reserve": 1200000
+          }
+        ]
+      }
+    }
   }
 }

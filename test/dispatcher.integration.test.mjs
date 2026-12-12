@@ -80,13 +80,18 @@ async function fixture(t) {
     await rm(persist, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
   });
   let db = await worker.getD1Database('DB');
-  const migrations = ['0001_dispatcher.sql'];
+  const migrations = ['0001_dispatcher.sql', '0002_model_usage.sql'];
   for (const filename of migrations) {
     const sql = await readFile(`services/dispatcher/migrations/${filename}`, 'utf8');
-    await db.batch(sql.split(';').filter(statement => statement.trim()).map(statement => db.prepare(statement)));
+    await db.batch(sql.replace(/^--.*$/gm, '').split(/;\s*(?=CREATE|ALTER|$)/).filter(statement => statement.trim()).map(statement => db.prepare(statement)));
   }
   return {
     mocks, get db() { return db; },
+    summary() {
+      return worker.dispatchFetch('http://worker.test/internal/summary', {
+        headers: { authorization: `Bearer ${settings.AGENTSHIP_INTERNAL_TOKEN}` }
+      });
+    },
     async restart() {
       await worker.dispose();
       worker = create();
@@ -201,4 +206,43 @@ test('a temporarily failed dispatch is reconciled when GitHub already accepted i
   const input = { runId: '55', runAttempt: 1, baseSha };
   assert.equal((await f.send(`/internal/jobs/${id}/claim`, { ...input, runId: '56' })).status, 409);
   assert.equal((await f.send(`/internal/jobs/${id}/claim`, input)).status, 200);
+});
+
+test('the D1 ledger serializes stage authorization, settles real usage and retains unknown cost across months', async t => {
+  const f = await fixture(t);
+  const ticket = { title: 'Update course layout', description: 'Improve the product layout', acceptance: ['Updates the layout'], complexity: 'medium' };
+  const register = (runId, input) => f.send('/internal/jobs/manual', { runId, runAttempt: 1, baseSha, ticket: input });
+  assert.equal((await register('100', ticket)).status, 200);
+  assert.equal((await register('101', ticket)).status, 409);
+  assert.equal((await register('102', { ...ticket, title: 'Maintain Stripe payments' })).status, 202);
+  const stage = (input, runId = '100') => f.send(`/internal/jobs/manual-${runId}/stage`, { runId, runAttempt: 1, ...input });
+  const plan = { action: 'reserve', stage: 'plan', attempt: 1, model: 'gpt-5.4', effort: 'medium' };
+  const code = { action: 'reserve', stage: 'code', attempt: 1, model: 'gpt-5.4-mini', effort: 'medium' };
+  assert.equal((await (await stage(code)).json()).reason, 'STAGE_ORDER');
+  assert.equal((await stage({ ...plan, model: 'unapproved' })).status, 409);
+  const decisions = await Promise.all([stage(plan), stage(plan)]);
+  const reservations = await Promise.all(decisions.map(r => r.json()));
+  assert.equal(reservations.filter(r => r.authorized).length, 1);
+  assert.equal(reservations.find(r => !r.authorized).reason, 'DUPLICATE_STAGE');
+  const previous = '2026-01';
+  await f.db.prepare("UPDATE model_usage SET month = ? WHERE stage = 'plan'").bind(previous).run();
+  const settlement = { action: 'settle', stage: 'plan', attempt: 1, usage: { input: 90, output: 80, reasoning: 10 } };
+  const settled = await (await stage(settlement)).json();
+  assert.equal(settled.cost_microusd, 2850);
+  assert.equal(settled.month, previous);
+  assert.equal((await (await stage({ ...settlement, usage: { input: 0, output: 0 } })).json()).cost_microusd, 2850);
+  assert.equal((await (await stage(code)).json()).authorized, true);
+  assert.equal((await f.send('/internal/jobs/manual-100/result', {
+    runId: '100', runAttempt: 1, status: 'FAILED', eventId: '100:1:result', errorCode: 'QUALITY'
+  })).status, 200);
+  const forecast = (await (await f.summary()).json()).budget;
+  assert.equal(forecast.consumedMicrousd, 310000);
+  assert.equal(forecast.usage.find(row => row.stage === 'code').cost_status, 'unknown');
+  assert.equal(forecast.usage.find(row => row.stage === 'code').cost_microusd, null);
+  assert.equal(forecast.usage.find(row => row.stage === 'plan').cost_status, 'estimated');
+  await f.db.prepare("UPDATE model_usage SET reserved_microusd = 39950000 WHERE stage = 'code'").run();
+  assert.equal((await register('103', { ...ticket, complexity: 'simple' })).status, 200);
+  const denied = await (await stage({ ...code, effort: 'low' }, '103')).json();
+  assert.deepEqual(denied, { authorized: false, reason: 'BLOCKED_BUDGET' });
+  assert.equal((await f.db.prepare("SELECT COUNT(*) AS total FROM model_usage WHERE job_id = 'manual-103'").first()).total, 0);
 });

@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { normalizeTicket, validJobId, validSha } from '../../../scripts/ticket.mjs';
 import { insertTicket, tick } from './queue';
+import { budgetSummary, recordStage } from './budget';
 import { ApiError, minute } from './types';
 import type { Env, Job, Ticket } from './types';
 
@@ -142,7 +143,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const { results } = await env.DB.prepare(`SELECT status, COUNT(*) AS count,
       SUM(CASE WHEN pr_number IS NOT NULL THEN 1 ELSE 0 END) AS prs
       FROM jobs WHERE created_at >= ? GROUP BY status`).bind(since).all();
-    return json({ since: new Date(since).toISOString(), jobs: results });
+    return json({ since: new Date(since).toISOString(), jobs: results, budget: await budgetSummary(env, since) });
   }
   if (request.method !== 'POST') throw new ApiError('METHOD', 405);
   const body = parseBody(await rawBody(request, 32_000));
@@ -165,11 +166,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
       throw error;
     }
   }
-  const routeMatch = /^\/internal\/jobs\/([^/]+)\/(claim|result|retry)$/.exec(path);
+  const routeMatch = /^\/internal\/jobs\/([^/]+)\/(claim|result|retry|stage)$/.exec(path);
   if (!routeMatch || !validJobId(routeMatch[1])) throw new ApiError('NOT_FOUND', 404);
   const [, id, operation] = routeMatch;
   if (operation === 'claim') return claim(env, id, body);
   if (operation === 'result') return result(env, id, body);
+  if (operation === 'stage') return json(await recordStage(env, id, runIdentity(body), body));
   return retry(env, id);
 }
 

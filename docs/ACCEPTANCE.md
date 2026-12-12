@@ -10,3 +10,5 @@
 - M2 · `npm run check` 退出 0（lint、类型检查、3 个产品单测、2 个 Git 用例和 Vite 生产构建）。`npm run test:e2e` 退出 0（3 个真实 Chromium 测试，包含 375px 、错误存储、完成后刷新）。构建位于 `apps/microlearn/dist`。
 
 - A04/A05 · M3 · `npm run test:integration` 退出 0（3 个 Miniflare/workerd + 本地 D1 用例）。覆盖签名、过期、跨团队/项目、状态、标签、重启持久化、重复投递/claim/result、Linear 429 和 GitHub 503 后已受理的恢复。Wrangler 本地迁移执行 8 条语句并成功，`npm run typecheck` 通过。
+
+- A06/A07/A08/A09/A18 · M4 · `node --test test/models.test.mjs` 退出 0，4 项通过；`npm run test:integration` 退出 0，4 项通过；Wrangler 应用费用表和触发器成功。D1 并发只授权一次，规划用量按原月结算，编码未知保留全额，余额不足不授权。真实收费样本为 0。

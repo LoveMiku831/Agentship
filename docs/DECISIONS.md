@@ -6,3 +6,6 @@
 - Codex Action 固定 v1.9 的已核对提交 `10cb888d2ed3b99867f7e7ccff174a861a75aeb6`，使用该版本的 `sandbox: workspace-write` 和 `drop-sudo`。真实模型兼容性待有凭据时核实。
 
 - Worker 外部 HTTP 使用手动处理重定向，非成功状态直接拒绝，避免凭据跟随重定向。Wrangler 4.173.1 对应 Miniflare 5，集成测试采用它的 Worker 配置格式。
+
+- 选择已公布常规费率的 GPT-5.4 mini 与 GPT-5.4。复杂任务使用既有强模型，未加入高级溢价型号。费率按上限 270,000 输入 token 的标准上下文保守估算。
+- Responses API 规划记录供应商 token 并按费率估算。Codex Action 的最终答复不作为用量来源，编码和修复保留预留金额并标记 unknown。用量准确性与 API key 兼容性需小额 live 验证。
