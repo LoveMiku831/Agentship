@@ -1,1 +1,24 @@
-{"name":"agentship-starter","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs","check":"node --check app/greeting.mjs && node --check scripts/check-patch.mjs && npm test","dev":"python3 -m http.server 8080"},"engines":{"node":">=22"}}
+{
+  "name": "agentship",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/microlearn"],
+  "engines": { "node": "^22.12.0 || >=24.0.0" },
+  "scripts": {
+    "dev": "npm run dev -w @agentship/microlearn --",
+    "lint": "eslint apps/microlearn/src apps/microlearn/e2e",
+    "typecheck": "npm run typecheck -w @agentship/microlearn",
+    "test": "vitest run --root apps/microlearn src && node --test test/*.test.mjs",
+    "build": "npm run build -w @agentship/microlearn",
+    "test:e2e": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.56.0",
+    "eslint": "^9.39.0",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^3.2.0"
+  }
+}

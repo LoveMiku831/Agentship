@@ -102,6 +102,7 @@ jobs:
         with:
           name: candidate
           path: ${{ runner.temp }}/candidate
+      - run: npm ci --ignore-scripts
       - id: check
         run: node scripts/agent-run.mjs verify "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/candidate/candidate.patch"
       - if: always() && steps.check.outcome != 'skipped'

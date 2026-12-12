@@ -6,3 +6,5 @@
 - M0 · 远端基线 push [CI #48433993586](https://github.com/LoveMiku831/Agentship/actions/runs/48433993586) 成功；该提交未查到 workflow_dispatch 运行。
 
 - A02/A03 · M1 · `npm run check` 退出 0，4 项通过。临时 Git 仓库验证了合法新增文件、空补丁、越界、二进制、可执行模式和 symlink；模拟发布只创建一张 PR，失败验证保持零发布。
+
+- M2 · `npm run check` 退出 0（lint、类型检查、3 个产品单测、2 个 Git 用例和 Vite 生产构建）。`npm run test:e2e` 退出 0（3 个真实 Chromium 测试，包含 375px 、错误存储、完成后刷新）。构建位于 `apps/microlearn/dist`。

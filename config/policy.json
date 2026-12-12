@@ -1,8 +1,8 @@
 {
   "version": 1,
   "scope": {
-    "files": ["app/greeting.mjs", "app/index.html", "test/greeting.test.mjs"],
-    "directories": [],
+    "files": [],
+    "directories": ["apps/microlearn/src/"],
     "extensions": [".css", ".html", ".js", ".json", ".md", ".mjs", ".ts", ".tsx"],
     "allowDelete": false,
     "maxBytes": 250000,

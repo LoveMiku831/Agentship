@@ -16,7 +16,8 @@ function fixture(t) {
   git(cwd, 'config', 'core.autocrlf', 'false');
   git(cwd, 'config', 'user.name', 'AgentShip test');
   git(cwd, 'config', 'user.email', 'tester@example.test');
-  for (const path of [policy.scope.files[0] ?? 'app/greeting.mjs', 'app/original.mjs']) {
+  const productPath = policy.scope.files[0] ?? `${policy.scope.directories[0]}fixture.ts`;
+  for (const path of [productPath, 'app/original.mjs']) {
     mkdirSync(join(cwd, path, '..'), { recursive: true });
     writeFileSync(join(cwd, path), 'export const text = "original";\n');
   }
@@ -24,7 +25,6 @@ function fixture(t) {
   git(cwd, 'commit', '-m', 'base');
   const baseSha = git(cwd, 'rev-parse', 'HEAD').trim();
   const patchPath = join(temp, 'candidate.patch');
-  const productPath = policy.scope.files[0] ?? `${policy.scope.directories[0]}fixture.ts`;
   const ticket = normalizeTicket({
     jobId: 'manual-1', source: 'manual', baseSha, title: 'Change text',
     description: 'Change the product greeting', acceptance: ['Text updates'], complexity: 'simple'
