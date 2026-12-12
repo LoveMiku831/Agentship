@@ -1,13 +1,10 @@
 # 人工操作
 
-真实集成当前为 BLOCKED_EXTERNAL。终端没有可用的 Cloudflare 登录，Linear API 密钥和配置 ID 未发现。GitHub API 已确认仓库缺少 OPENAI_API_KEY、四个部署变量，以及 Actions 创建 PR 的权限。两个 GitHub Environment 的密钥未能核实。
+实施 PR #2 已人工合并，main 的无付费 Mock 已通过。GitHub 的创建及批准 PR 开关已开启，两个部署环境均限制为 `main`。生产接入当前为 `BLOCKED_EXTERNAL`。 [主入口运行记录](https://github.com/LoveMiku831/Agentship/actions/runs/49027169272)
 
-1. GitHub 管理员在 Actions General 启用 Actions 创建 PR，并在仓库 Secrets 添加启用 API 计费的项目密钥。将 Worker 回调密钥放在 `agentship-control` Environment，Pages token 放在 `pages-production` Environment。校验两个环境允许 main。
-2. 用已授权 Cloudflare 账号选择 D1、Worker 和 Direct Upload Pages，录入 Worker 与 Pages 配置。为已选仓库创建带 Actions 写权限、Contents 和 Pull requests 读权限的 dispatch 凭据。
-3. 选择 Linear team、project、Ready 状态和标签，给 Worker 配置 Linear API 密钥。在 Linear 新建指向 Worker `/webhooks/linear` 的 Issue webhook 并同步签名密钥。
-4. 审查并人工合并 [实施 PR #2](https://github.com/LoveMiku831/Agentship/pull/2)。按配置指南确认 Worker 健康和账本，再批准小额试运行。先执行一个真实手动工单和一个真实 Linear 工单，检查各自的产品 PR、CI 和结果回写。
-5. 人工合并通过审核的产品 PR。确认 Pages 的 `/version.json` 与这次发布的 main SHA 相同，并检查对应 Linear 工单的部署评论。
+1. Cloudflare 账号可授权时，在项目终端执行 `npx --no-install wrangler login`，在浏览器选择 AgentShip 使用的账号。账号授权后可继续初始化或复用 Worker、D1 和 Pages，应用生产迁移。 [Wrangler 登录](https://developers.cloudflare.com/workers/wrangler/commands/general/#login)
+2. 通过平台设置或受信任终端提供生产凭据。GitHub dispatch token 仅限 AgentShip 仓库，授予 Actions 读写、Contents 和 Pull requests 读权限。Pages token 使用目标账号的 Pages Write 权限，存入 `pages-production` 环境的 `CLOUDFLARE_API_TOKEN`。Linear 运行密钥使用 `LM` 团队权限，允许接单读取、评论及部署后的状态更新。Worker URL 可用后，为 `LM` 团队创建 Issue Webhook，目标为 Worker 的 `/webhooks/linear`，并通过 Wrangler 设置签名密钥。 [GitHub 令牌创建](https://github.com/settings/personal-access-tokens/new) · [GitHub 环境](https://github.com/LoveMiku831/Agentship/settings/environments) · [Linear 权限](https://linear.app/docs/security-and-access) · [Linear Webhook](https://linear.app/developers/webhooks)
+3. 选定实际可用的 API 供应商及模型，通过仓库 Actions Secrets 保存选定路由使用的密钥。若采用新政策，先人工审核发布，再核对 Worker 与 main 的政策指纹、Worker 健康及账本。准备完毕后，明确批准小额试运行的最高预算。 [GitHub 仓库 Secrets](https://github.com/LoveMiku831/Agentship/settings/secrets/actions)
+4. 审核真实工单生成的产品 PR，人工合并其中一张通过验证的 PR。核对 Pages 的 `/version.json` 与实际发布的 main SHA，以及对应 Linear 工单的部署回写。
 
-完整参数和验证命令见 [配置与继续验收](setup.md)。凭据通过平台界面或受信任终端设置。
-
-使用其他模型时，只配置选定路由对应的 GitHub 仓库 Secret。将同一已审核的 `config/policy.json` 发布到 Worker 和 main，确认指纹匹配。合并后首先手动运行 main 上的 `mock`，再按账户批准的额度执行真实单供应商与混合工单。
+具体参数和验证命令见 [配置与继续验收](setup.md)。

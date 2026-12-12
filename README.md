@@ -27,7 +27,7 @@ npm run test:e2e
 npm run smoke:mock
 ```
 
-以上命令可在无外部账号密钥时运行。准备真实接单、自动开 PR 和 Pages 时，先核对 [配置指南](docs/setup.md) 和 [验收证据](docs/ACCEPTANCE.md)。真实用量、自动生成的产品 PR 和生产发布目前为 `BLOCKED_EXTERNAL`。
+以上命令可在无外部账号密钥时运行。`main` 上的无付费 Mock 已通过 GitHub Runner 的补丁 Artifact 和质量门禁验收。生产 Worker、Linear Webhook、自动生成的产品 PR 和 Pages 发布仍为 `BLOCKED_EXTERNAL`。 [配置指南](docs/setup.md) · [验收证据](docs/ACCEPTANCE.md)
 
 ## 流水线
 
