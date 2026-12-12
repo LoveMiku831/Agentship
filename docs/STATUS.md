@@ -12,6 +12,6 @@
 | M5 有界修复与回写 | PASS_LOCAL | BLOCKED_EXTERNAL · 真实 Actions 模型任务待配置 |
 | M6 Pages 与健康检查 | PASS_LOCAL | BLOCKED_EXTERNAL · Pages 账号、生产 URL 与人工合并 |
 | M7 验收与预检 | PASS_LOCAL | BLOCKED_EXTERNAL · 尚无真实收费与生产样本 |
-| M8 GitHub 交付 | PASS_LOCAL | 待核实实施 PR 与远端 CI |
+| M8 GitHub 交付 | PASS_LOCAL | [实施 PR #2 与 CI](https://github.com/LoveMiku831/Agentship/pull/2/checks) |
 
-全量本地验收已完成。下一步确认实施 PR 的 GitHub CI。见 [验收证据](ACCEPTANCE.md)。
+审核入口为实施 PR #2。CI 状态以当前提交的 Checks 为准。生产验收仍为 BLOCKED_EXTERNAL，按 [人工操作](HUMAN_ACTIONS.md) 继续。见 [验收证据](ACCEPTANCE.md)。

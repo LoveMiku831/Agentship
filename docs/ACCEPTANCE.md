@@ -20,7 +20,7 @@
 | A14 | BLOCKED_EXTERNAL | 最终上线验收需要用户审核并合并真实产品 PR。 |
 | A15 | BLOCKED_EXTERNAL | 无已授权 Pages 账号和生产 URL。预期部署的 `version.json` 与发布 SHA 一致。 |
 | A16 | PASS_LOCAL | 部署单测及 D1 测试覆盖 stale / 非 main、HTTP 和 SHA 错误、回调重试、普通及 squash 合并祖先匹配、缺失回调补偿。 |
-| A17 | PASS_LOCAL · 远端待复核 | actionlint 1.7.12 通过。预检仅检查名称存在性，记录见 [EXTERNAL_SETUP](delivery/EXTERNAL_SETUP.md)。 |
+| A17 | PASS_LOCAL · [远端 CI](https://github.com/LoveMiku831/Agentship/pull/2/checks) | actionlint 1.7.12 通过。预检仅检查名称存在性，提交中的常见凭据模式未命中。记录见 [EXTERNAL_SETUP](delivery/EXTERNAL_SETUP.md)。 |
 | A18 | PASS_LOCAL · BLOCKED_EXTERNAL | 端到端测试记录规划供应商格式的 mock token、编码 unknown 和预算占额。真实收费样本 0，真实通过率、费用和平均耗时尚无样本。 |
 
 ## 复现命令
@@ -47,3 +47,9 @@
 ## 最终本地复核
 
 锁文件洁净安装后重新执行 check、test:integration、test:e2e 和 smoke:mock，均退出 0。actionlint 1.7.12、`npm audit --omit=dev` 和 Wrangler Worker dry-run 打包退出 0，生产依赖审计输出 0 条漏洞。Chromium 实际页面见 [课程首页截图](delivery/microlearn.png)。
+
+## 实施 PR
+
+[PR #2 与当前 CI](https://github.com/LoveMiku831/Agentship/pull/2/checks)。首次 Linux CI 的安装因 Wrangler 间接依赖与 Vitest 3 的 peer 范围不符而停止，已改用 Vitest 4.1.12。 [首次 CI](https://github.com/LoveMiku831/Agentship/actions/runs/49009995143)
+
+修复后用与 Runner 相同的 Node 22.23.5 / npm 10.9.9 洁净安装，四项验收命令再次退出 0。PR Checks 显示该分支最新远端结果。
