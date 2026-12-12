@@ -1,6 +1,7 @@
-# AgentShip rules
+# AgentShip 开发规范
 
-- Only modify app/greeting.mjs, app/index.html, test/greeting.test.mjs.
-- Preserve unrelated behavior; add or update meaningful tests only as needed.
-- Run npm run check if possible. Never change workflow, verification script, credentials, or package configuration.
-- No commits, pushes, network requests, or merge operations. The separate publisher handles PR creation.
+- 维护者以 docs/implementation-taskbook.md 为正式任务书，保留用户已有改动。
+- 修改前列出文件、目的、受影响函数或接口、手动验证和风险。修改后记录实际改动、启动和测试命令、完成项及剩余项。
+- 在开发分支提交，实际运行验收并记录退出码。外部配置缺失时标记 BLOCKED_EXTERNAL。
+- 产品 Agent 必须遵守可信工作流提供的路径和操作限制。基础设施、验证脚本、凭据及部署只由维护者管理。
+- 禁止直推 main、自动合并、记录密钥或执行未经授权的收费调用。
