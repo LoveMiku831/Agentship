@@ -55,6 +55,7 @@ function execute(args, name, timeout, diagnose) {
     let finished = false;
     let timedOut = false;
     let diagnostic = '';
+    const toolEvents = [];
     const child = spawn('docker', args, { stdio: ['ignore', 'pipe', diagnose ? 'pipe' : 'ignore'] });
     child.stderr?.setEncoding('utf8').on('data', part => { diagnostic = (diagnostic + part).slice(-2500); });
     const timer = setTimeout(() => {
@@ -75,6 +76,10 @@ function execute(args, name, timeout, diagnose) {
           const event = JSON.parse(line);
           failed ||= event.type === 'error';
           if (diagnose && event.type === 'error') diagnostic = JSON.stringify(event.error ?? {}).slice(0, 2500);
+          if (diagnose && event.type === 'tool_use' && toolEvents.length < 8) {
+            const { tool, state } = event.part ?? {};
+            toolEvents.push({ tool, status: state?.status, error: String(state?.error ?? '').slice(0, 500) });
+          }
           finished ||= event.type === 'step_finish';
         } catch {
           // CLI logs and model text are never forwarded to Actions.
@@ -85,7 +90,7 @@ function execute(args, name, timeout, diagnose) {
     child.once('close', code => {
       clearTimeout(timer);
       const error = timedOut ? 'CODER_TIMEOUT' : code === 0 && !failed && finished ? null : 'OPENCODE_FAILED';
-      resolveResult({ error, diagnostic: diagnose ? diagnostic : undefined });
+      resolveResult({ error, diagnostic: diagnose ? { diagnostic, toolEvents } : undefined });
     });
   });
 }

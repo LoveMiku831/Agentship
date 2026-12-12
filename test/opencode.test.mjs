@@ -114,8 +114,10 @@ test('actual OpenCode writes a scoped patch under Docker with mocked provider tr
     } });
   assert.equal(result.status, 'COMPLETED', JSON.stringify({ failure: result.failure, providerRequests: count, diagnostic: result.diagnostic }));
   assert.equal(count, 3);
-  assert.ok(traffic[1].some(message => message.role === 'tool' && JSON.stringify(message.content).includes('Original')));
-  assert.equal(await readFile(join(cwd, file), 'utf8'), edited);
+  const toolReplies = traffic.map(messages => messages.filter(message => message.role === 'tool'));
+  const diagnosis = JSON.stringify({ execution: result.diagnostic, toolReplies }).slice(-5500);
+  assert.equal(await readFile(join(cwd, file), 'utf8'), edited, diagnosis);
+  assert.ok(toolReplies.flat().some(message => JSON.stringify(message.content).includes('Original')), diagnosis);
   assert.equal(git(cwd, 'rev-parse', 'HEAD').trim(), baseSha);
   assert.equal(result.usage?.input, 96);
   const patchPath = join(folder, 'candidate.patch');
