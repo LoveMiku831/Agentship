@@ -1,6 +1,6 @@
 # 交付状态
 
-开发分支 `feat/agentship-v1`，基线 `2a4ddbf0ef5e8eee0ddcf1b4196b0fefb711d410`。
+2026-12-24（悉尼）接入分支 `codex/v1-live-acceptance`，见 [维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3)。以下 M0–M8 为原实施阶段的历史记录，本轮以 S1–S4 为准。
 
 | 里程碑 | 本地 | 外部 |
 | --- | --- | --- |
@@ -32,9 +32,9 @@
 
 | 阶段 | 当前状态 |
 | --- | --- |
-| S1 初始化 | `PASS_LIVE`。main 的 GitHub 无付费 Mock 已通过。 [Runner 记录](https://github.com/LoveMiku831/Agentship/actions/runs/49027169272) |
-| S2 外部服务 | GitHub Actions 权限和环境已配置，Linear 项目和标签已创建。Cloudflare、远程 D1 迁移、Linear Webhook、Worker 健康及账本为 `BLOCKED_EXTERNAL`。 |
-| S3 模型配置 | 已通过默认 OpenAI 静态预检和 OpenAI + DeepSeek 的本地混合配置预览。真实账户、凭据和 API 能力验证为 `BLOCKED_EXTERNAL`。 |
-| S4 真实验收 | `BLOCKED_EXTERNAL`。等待生产服务接入及小额模型调用授权。 |
+| S1 初始化 | `PASS_MOCK`。[main Runner](https://github.com/LoveMiku831/Agentship/actions/runs/49027169272) 通过。main 已要求 PR 与三项 CI 检查，禁止直接推送和强推。 |
+| S2 外部服务 | `PASS_LIVE` 限已回读的资源。Worker、D1 五项迁移、Cron 注册、认证账本、Pages 空项目、Linear 项目与验收单均已核实。接单及发布验收见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
+| S3 模型配置 | `PASS_LOCAL`。已按标准费率修正 GPT-5.4 的估算价格。新策略需在维护 PR 人工合并后与 Worker 同步。真实账户与工具调用仍为 `BLOCKED_EXTERNAL`。 |
+| S4 真实验收 | `BLOCKED_EXTERNAL`。没有付费授权。手动单仅预览，Linear 验收单未加 ai-ready。无产品 PR 和生产部署样本。 |
 
-Cloudflare 账号可授权后，按 [人工操作](HUMAN_ACTIONS.md) 继续并补录 [验收证据](ACCEPTANCE.md)。
+恢复时先按 [接入清单](HUMAN_ACTIONS.md) 回查外部状态，再补录 [验收证据](ACCEPTANCE.md)。部署前核对 main 和 Worker 策略，保留人工合并门禁。

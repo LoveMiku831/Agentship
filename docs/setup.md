@@ -2,6 +2,30 @@
 
 先运行 `npm run setup:check`。已确认的缺项见 [外部配置预检](delivery/EXTERNAL_SETUP.md)。启动 mock 验收只需要安装依赖。
 
+## 日常用 Linear 发需求
+
+1. 确认接入和费用授权均已完成。在 LM 团队的 AgentShip 项目创建工单，先不加 `ai-ready`。仓库公开，标题、验收条件、代码及工作流产物可能公开。只写可公开的产品需求，绝不放凭据、客户资料或内部文档。
+2. 写一个可验证的标题，例如「在课程详情显示阅读时间」。正文按下面四个二级标题填写。Scope 可以精确到一个允许的文件，也可以写产品源码目录。
+
+```md
+## Goal
+进入课程详情后，在正文前看到预计阅读时间。
+
+## Scope
+apps/microlearn/src/
+
+## Acceptance
+- 阅读时间以整数分钟显示，最少 1 分钟。
+- 不影响现有答题、返回及进度保存。
+
+## Constraints
+不增加依赖，不改变存储格式。
+```
+
+3. 局部修改选 `ai-simple`，跨文件交互选 `ai-medium`，复杂任务选 `ai-complex`。只加一种。未指定时按 medium。需要开始执行时将状态设为 `Todo`，最后加 `ai-ready`。涉及支付、凭据、工作流或生产数据的变更交维护者处理。
+4. 从工单评论打开 Actions 和 PR。若出现 **Approve workflows to run**，先审查差异，再批准 CI。保护规则要求分支与 main 同步，且 `test`、`mock-result`、`opencode-boundary` 全部通过。检查验收条件后人工合并。[GitHub 对自动 PR 的处理](https://docs.github.com/en/actions/concepts/security/github_token)
+5. 查看 Deploy MicroLearn to Pages 和工单的部署链接，核对 `/version.json` 的 `sha` 为该次发布的 main 提交。确认上线后，仍在 Todo 的工单才会改成 Done。若失败，先查评论里的错误码。移除再加同一标签不会重跑相同修订。发布故障只重试部署，避免重复计费。
+
 ## 本地 Worker
 
 ```sh
@@ -21,9 +45,13 @@ npm run worker:dev
 
 ## Cloudflare
 
-先在授权账号中运行 `wrangler login`。用 `npm run setup:cloudflare -- --dry-run` 获取准备命令，选择已有或获准创建的 D1 和 Pages 项目。将 `CLOUDFLARE_ACCOUNT_ID`、`AGENTSHIP_D1_DATABASE_ID`、`AGENTSHIP_PAGES_URL` 和下节 Linear 配置复制到本地环境；可设置 `AGENTSHIP_D1_DATABASE_NAME`、`AGENTSHIP_WORKER_NAME`。执行 `npm run setup:cloudflare -- --apply` 会应用远端迁移并发布所选 Worker，生成被忽略的 `services/dispatcher/.wrangler/production.json`。 [Pages Direct Upload](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)
+先核对 `npx --no-install wrangler whoami` 和账号。用 `npm run setup:cloudflare -- --dry-run` 获取准备命令，复用已有 D1 和 Pages 项目。仓库固定的 Wrangler 版本在创建全新项目时用 `pages project create … --force` 选择原生 Pages 直传。已存在的项目无需再创建。[Pages Direct Upload](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)
 
-依次通过终端隐式输入 Worker 的回调、dispatch 和 Linear 密钥。
+将 `CLOUDFLARE_ACCOUNT_ID`、`AGENTSHIP_D1_DATABASE_ID`、`AGENTSHIP_PAGES_URL` 和下节 Linear 配置放到本地环境，可另设 `AGENTSHIP_D1_DATABASE_NAME`、`AGENTSHIP_WORKER_NAME`。`npm run setup:cloudflare -- --prepare` 只写被忽略的 `services/dispatcher/.wrangler/production.json`。核对 D1 绑定、待执行 SQL、Time Travel 恢复点和 git 提交。仅从已审核的 main 运行 `npm run setup:cloudflare -- --apply`，它会重新生成配置、应用迁移并部署。已准备配置且没有待执行迁移时，可直接执行 `npx --no-install wrangler deploy --config services/dispatcher/.wrangler/production.json`。
+
+内部令牌需安全随机生成，并以标准输入同步至 GitHub 的 agentship-control 环境及 Worker。两处已有配对令牌时不要重置。可在已登录 gh 和 Wrangler 的本地私有终端执行 `node scripts/setup-secrets.mjs --apply`，只补缺失的 GitHub dispatch、Linear、Pages 和签名密钥。留空跳过，默认不带参数只预览。工具不接收模型密钥，不复制管理员凭据，不创建 Webhook。令牌可读取资源不代表可以写入，须按真实动作验证写权限。
+
+若单独轮换 Worker 凭据，可使用 Wrangler 的交互输入。
 
 ```sh
 npx wrangler secret put AGENTSHIP_INTERNAL_TOKEN --config services/dispatcher/.wrangler/production.json
@@ -32,7 +60,7 @@ npx wrangler secret put LINEAR_API_KEY --config services/dispatcher/.wrangler/pr
 npx wrangler secret put LINEAR_WEBHOOK_SECRET --config services/dispatcher/.wrangler/production.json
 ```
 
-GitHub dispatch 凭据限定到 AgentShip 仓库，具有 Actions 读写、Contents 与 Pull requests 读权限。确认 Worker 的 `/health` 成功，导出 `AGENTSHIP_WORKER_URL` 和受保护的 `AGENTSHIP_INTERNAL_TOKEN` 后运行 `npm run report:cost -- --json` 核实账本访问。Pages 上传用独立的环境 token。
+GitHub dispatch 凭据限定到 AgentShip 仓库，具有 Actions 读写、Contents 与 Pull requests 读权限。Pages 上传用独立的环境 token。确认 Worker 的 `/health` 成功后，从 main 手动运行 `mock`，留空 `job_id`。配置了 Worker URL 时，该流程验证环境令牌及策略一致性，不执行推理。也可在受保护环境中运行 `npm run smoke:live -- --check`。若已有安全注入的 Worker URL 和内部令牌，运行 `npm run report:cost -- --json` 查看账本。月度占用包含未结算部分，`weeklyUsd` 按最近七天建单时间分列已核实实付、费率估算、在途预留、未知费用占额。未知成本保持空值，不能按免费计算。
 
 ## Linear
 

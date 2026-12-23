@@ -27,7 +27,7 @@ npm run test:e2e
 npm run smoke:mock
 ```
 
-以上命令可在无外部账号密钥时运行。`main` 上的无付费 Mock 已通过 GitHub Runner 的补丁 Artifact 和质量门禁验收。生产 Worker、Linear Webhook、自动生成的产品 PR 和 Pages 发布仍为 `BLOCKED_EXTERNAL`。 [配置指南](docs/setup.md) · [验收证据](docs/ACCEPTANCE.md)
+以上命令可在无外部账号密钥时运行。GitHub Runner 的无付费 Mock 通过了补丁验证。生产 Worker 已接入 D1，健康检查和认证账本已验证，Pages 直传项目已创建。真实模型、自动产品 PR 和人工合并后的生产发布仍为 `BLOCKED_EXTERNAL`。 [日常接单与接入指南](docs/setup.md) · [验收证据](docs/ACCEPTANCE.md) · [接入维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3)
 
 ## 流水线
 
