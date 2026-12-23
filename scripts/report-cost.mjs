@@ -22,6 +22,10 @@ if (mode === '--csv') {
     consumedUsd: dollars(budget.consumedMicrousd),
     remainingUsd: dollars(budget.remainingMicrousd), warning: budget.warning,
     coverage: { priced: budget.pricedStages, stages: budget.stages },
+    weeklyUsd: {
+      actual: dollars(metrics.spend.actualMicrousd), estimated: dollars(metrics.spend.estimatedMicrousd),
+      reserved: dollars(metrics.spend.reservedMicrousd), unknownHeld: dollars(metrics.spend.unknownHeldMicrousd)
+    },
     metrics, costPerAcceptedPrUsd: {
       priced: dollars(metrics.pricedMicrousdPerAcceptedPr), held: dollars(metrics.heldMicrousdPerAcceptedPr)
     }, usage

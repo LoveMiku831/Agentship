@@ -126,8 +126,8 @@
         "cacheRead": 75000,
         "cacheWrite": null,
         "maxStandardInput": 270000,
-        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
-        "verified": "2026-12-13",
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+        "verified": "2026-12-24",
         "reasoning": "included"
       }
     },
@@ -145,13 +145,13 @@
         "usage": "standard"
       },
       "price": {
-        "input": 5000000,
-        "output": 30000000,
-        "cacheRead": 500000,
+        "input": 2500000,
+        "output": 15000000,
+        "cacheRead": 250000,
         "cacheWrite": null,
         "maxStandardInput": 270000,
-        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
-        "verified": "2026-12-13",
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "verified": "2026-12-24",
         "reasoning": "included"
       }
     },
@@ -169,13 +169,13 @@
         "usage": "standard"
       },
       "price": {
-        "input": 5000000,
-        "output": 30000000,
-        "cacheRead": 500000,
+        "input": 2500000,
+        "output": 15000000,
+        "cacheRead": 250000,
         "cacheWrite": null,
         "maxStandardInput": 270000,
-        "source": "https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true",
-        "verified": "2026-12-13",
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "verified": "2026-12-24",
         "reasoning": "included"
       }
     }

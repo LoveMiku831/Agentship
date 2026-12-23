@@ -39,6 +39,14 @@ test('prices cache hits and rounds microdollars without charging reasoning twice
   assert.equal(estimateCost(null, price), null);
 });
 
+test('uses standard GPT-5.4 rates for both planning and escalation', () => {
+  const usage = { input: 20000, cacheRead: 4000, output: 2000, reasoning: 1000 };
+  for (const alias of ['strong-plan', 'strong']) {
+    assert.equal(estimateCost(usage, policy.models[alias].price), 71000);
+  }
+  assert.equal(estimateCost(usage, policy.models.cheap.price), 21300);
+});
+
 test('plans have a bounded schema and a product-only scope with structured provider usage', async () => {
   assert.throws(() => validatePlan({ ...candidate, files: ['.github/workflows/ci.yml'] }, ticket), /PLAN_SCOPE/);
   assert.throws(() => validatePlan({ ...candidate, steps: [] }, ticket), /PLAN_SCHEMA/);

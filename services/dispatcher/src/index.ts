@@ -58,13 +58,14 @@ async function webhook(request: Request, env: Env, ctx: ExecutionContext) {
   const now = Date.now();
   if (!uuid.test(delivery) || !Number.isSafeInteger(event.webhookTimestamp)) throw new ApiError('WEBHOOK_FORMAT', 400);
   if (Math.abs(now - event.webhookTimestamp) > minute) throw new ApiError('WEBHOOK_AGE', 401);
-  if (event.type !== 'Issue' || !['create', 'update'].includes(event.action)) return json({ ignored: true }, 202);
+  // Linear retries any non-200 response, including 202, even for intentionally ignored events.
+  if (event.type !== 'Issue' || !['create', 'update'].includes(event.action)) return json({ ignored: true });
   const issueId = event.data?.id;
   if (typeof issueId !== 'string' || !uuid.test(issueId)) throw new ApiError('ISSUE_ID', 400);
   const result = await env.DB.prepare(`INSERT OR IGNORE INTO deliveries (delivery_id, issue_id, received_at, next_attempt_at)
     VALUES (?, ?, ?, ?)`).bind(delivery, issueId, now, now).run();
   if (result.meta.changes > 0) ctx.waitUntil(tick(env).catch(() => console.error('AgentShip dispatch tick failed')));
-  return json({ accepted: true, duplicate: result.meta.changes === 0 }, 202);
+  return json({ accepted: true, duplicate: result.meta.changes === 0 });
 }
 
 function trusted(request: Request, env: Env) {
@@ -148,12 +149,14 @@ async function counts(env: Env, since: number) {
     env.DB.prepare(`SELECT COUNT(*) AS stages, COUNT(cost_microusd) AS priced,
       SUM(CASE WHEN cost_status = 'actual' THEN cost_microusd END) AS actual,
       SUM(CASE WHEN cost_status = 'estimated' THEN cost_microusd END) AS estimated,
-      COALESCE(SUM(CASE WHEN cost_status IN ('reserved','unknown') THEN reserved_microusd ELSE 0 END), 0) AS held
+      COALESCE(SUM(CASE WHEN cost_status = 'reserved' THEN reserved_microusd ELSE 0 END), 0) AS reserved,
+      COALESCE(SUM(CASE WHEN cost_status = 'unknown' THEN reserved_microusd ELSE 0 END), 0) AS unknown_held
       FROM model_usage JOIN jobs USING (job_id) WHERE jobs.created_at >= ?`).bind(since).first<{
-        stages: number; priced: number; actual: number | null; estimated: number | null; held: number;
+        stages: number; priced: number; actual: number | null; estimated: number | null; reserved: number; unknown_held: number;
       }>()
   ]);
   const priced = (spend?.actual ?? 0) + (spend?.estimated ?? 0);
+  const held = (spend?.reserved ?? 0) + (spend?.unknown_held ?? 0);
   return {
     tickets: work?.tickets ?? 0, firstPassSample: work?.checked ?? 0,
     firstPassRate: work?.checked ? work.passed / work.checked : null,
@@ -161,9 +164,10 @@ async function counts(env: Env, since: number) {
     elapsedSample: work?.timed ?? 0, meanElapsedMs: work?.elapsed ?? null,
     recordedHumanActions: { manualDispatches: work?.manual ?? 0, merges: work?.accepted ?? 0 },
     spend: { pricedStages: spend?.priced ?? 0, stages: spend?.stages ?? 0,
-      actualMicrousd: spend?.actual ?? null, estimatedMicrousd: spend?.estimated ?? null, heldMicrousd: spend?.held ?? 0 },
+      actualMicrousd: spend?.actual ?? null, estimatedMicrousd: spend?.estimated ?? null,
+      reservedMicrousd: spend?.reserved ?? 0, unknownHeldMicrousd: spend?.unknown_held ?? 0, heldMicrousd: held },
     pricedMicrousdPerAcceptedPr: work?.accepted && spend?.priced ? Math.round(priced / work.accepted) : null,
-    heldMicrousdPerAcceptedPr: work?.accepted && spend?.stages ? Math.round(spend.held / work.accepted) : null
+    heldMicrousdPerAcceptedPr: work?.accepted && spend?.stages ? Math.round(held / work.accepted) : null
   };
 }
 
