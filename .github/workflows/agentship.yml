@@ -52,6 +52,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify Worker authentication and reviewed policy without inference
+        if: inputs.mode == 'mock' && !inputs.job_id && vars.AGENTSHIP_WORKER_URL != ''
+        env:
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: node scripts/smoke-live.mjs --check
       - id: prepare
         env:
           LINEAR_JOB_ID: ${{ inputs.job_id }}

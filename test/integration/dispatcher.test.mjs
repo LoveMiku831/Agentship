@@ -161,13 +161,15 @@ test('authenticates Linear deliveries and ignores ineligible issues before dispa
   const ready = issue();
   assert.equal((await f.webhook(ready, { signature: '0'.repeat(64) })).status, 401);
   assert.equal((await f.webhook(ready, { at: Date.now() - 80_000 })).status, 401);
-  assert.deepEqual(await (await f.webhook(ready, { type: 'Comment' })).json(), { ignored: true });
+  const ignored = await f.webhook(ready, { type: 'Comment' });
+  assert.equal(ignored.status, 200);
+  assert.deepEqual(await ignored.json(), { ignored: true });
   for (const entry of [
     issue({ team: { id: 'other' } }), issue({ project: { id: 'other' } }),
     issue({ state: { id: 'backlog' } }), issue({ labels: { nodes: [] } })
   ]) {
     f.mocks.issues.set(entry.id, entry);
-    assert.equal((await f.webhook(entry)).status, 202);
+    assert.equal((await f.webhook(entry)).status, 200);
   }
   await eventually(() => f.db.prepare("SELECT COUNT(*) AS total FROM deliveries WHERE status = 'IGNORED'").first(), row => row?.total === 4);
   assert.equal(f.mocks.dispatches.length, 0);
@@ -179,8 +181,10 @@ test('persists and deduplicates deliveries, revisions, claims, results and Linea
   const entry = issue();
   f.mocks.issues.set(entry.id, entry);
   const delivery = randomUUID();
-  assert.equal((await f.webhook(entry, { delivery })).status, 202);
-  assert.equal((await (await f.webhook(entry, { delivery })).json()).duplicate, true);
+  assert.equal((await f.webhook(entry, { delivery })).status, 200);
+  const duplicate = await f.webhook(entry, { delivery });
+  assert.equal(duplicate.status, 200);
+  assert.equal((await duplicate.json()).duplicate, true);
   await f.webhook(entry);
   await eventually(() => f.db.prepare("SELECT COUNT(*) AS total FROM deliveries WHERE status = 'PROCESSED'").first(), row => row?.total === 2);
   await eventually(() => Promise.resolve(f.mocks.dispatches.length), count => count === 1);
@@ -255,10 +259,14 @@ test('the D1 ledger serializes stage authorization, settles real usage and retai
   await f.db.prepare("UPDATE model_usage SET month = ? WHERE stage = 'plan'").bind(previous).run();
   const settlement = { action: 'settle', stage: 'plan', attempt: 1, usage: { input: 90, output: 80, reasoning: 10 } };
   const settled = await (await stage(settlement)).json();
-  assert.equal(settled.cost_microusd, 2850);
+  assert.equal(settled.cost_microusd, 1425);
   assert.equal(settled.month, previous);
-  assert.equal((await (await stage({ ...settlement, usage: { input: 0, output: 0 } })).json()).cost_microusd, 2850);
+  assert.equal((await (await stage({ ...settlement, usage: { input: 0, output: 0 } })).json()).cost_microusd, 1425);
   assert.equal((await (await stage(code)).json()).authorized, true);
+  const spending = async () => (await (await f.summary()).json()).metrics.spend;
+  const pending = await spending();
+  assert.deepEqual(pending, { pricedStages: 1, stages: 2, actualMicrousd: null, estimatedMicrousd: 1425,
+    reservedMicrousd: 310000, unknownHeldMicrousd: 0, heldMicrousd: 310000 });
   assert.equal((await f.send('/internal/jobs/manual-100/result', {
     runId: '100', runAttempt: 1, status: 'FAILED', eventId: '100:1:result', errorCode: 'QUALITY'
   })).status, 200);
@@ -267,6 +275,10 @@ test('the D1 ledger serializes stage authorization, settles real usage and retai
   assert.equal(forecast.usage.find(row => row.stage === 'code').cost_status, 'unknown');
   assert.equal(forecast.usage.find(row => row.stage === 'code').cost_microusd, null);
   assert.equal(forecast.usage.find(row => row.stage === 'plan').cost_status, 'estimated');
+  assert.deepEqual(await spending(), { ...pending, reservedMicrousd: 0, unknownHeldMicrousd: 310000 });
+  await f.db.prepare("UPDATE model_usage SET cost_status='actual', cost_microusd=1500, usage_source='fixture_bill' WHERE stage='plan'").run();
+  assert.deepEqual(await spending(), { ...pending, actualMicrousd: 1500, estimatedMicrousd: null,
+    reservedMicrousd: 0, unknownHeldMicrousd: 310000 });
   await f.db.prepare("UPDATE model_usage SET reserved_microusd = 39950000 WHERE stage = 'code'").run();
   assert.equal((await register('103', { ...ticket, complexity: 'simple' })).status, 200);
   const denied = await (await stage({ ...code, effort: 'low' }, '103')).json();

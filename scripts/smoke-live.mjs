@@ -19,6 +19,22 @@ const cases = {
   }
 };
 const args = process.argv.slice(2);
+async function ledgerCheck() {
+  const ledger = await workerCall(process.env, '/internal/summary');
+  if (ledger.budget?.policyHash !== activePolicyFingerprint) {
+    throw new Error('POLICY_MISMATCH: deploy the same reviewed model policy to Worker and main');
+  }
+  if (!Number.isSafeInteger(ledger.budget.remainingMicrousd) || ledger.budget.remainingMicrousd < 0) {
+    throw new Error('Invalid Worker budget');
+  }
+  return ledger.budget;
+}
+
+if (args.length === 1 && args[0] === '--check') {
+  await ledgerCheck();
+  console.log('Authenticated Worker ledger and model policy verified. No inference or dispatch.');
+  process.exit(0);
+}
 const execute = args.includes('--execute');
 const parsed = args.filter(item => item !== '--execute');
 if (parsed.length && (parsed.length !== 2 || parsed[0] !== '--case')) {
@@ -47,12 +63,9 @@ Keep existing storage keys and dependencies.
     '-f', `complexity=${task.complexity}`
   ];
   if (execute) {
-    const ledger = await workerCall(process.env, '/internal/summary');
-    if (ledger.budget?.policyHash !== activePolicyFingerprint) {
-      throw new Error('POLICY_MISMATCH: deploy the same reviewed model policy to Worker and main');
-    }
+    const budget = await ledgerCheck();
     const route = policy.budget.routes[task.complexity];
-    if (!ledger.budget || ledger.budget.remainingMicrousd < (route.plan ?? route.code).reserve) {
+    if (budget.remainingMicrousd < (route.plan ?? route.code).reserve) {
       throw new Error('Ledger unavailable or insufficient budget for the first paid stage');
     }
     const result = spawnSync('gh', dispatch, { stdio: 'inherit', shell: false, windowsHide: true });

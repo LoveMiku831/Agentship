@@ -1,6 +1,22 @@
 # 验收证据
 
-本地记录日期为 2026-12-13（Sydney）。使用 Node 24.15.0、npm 11.12.1、Git 2.45.1、Wrangler 4.173.1 和真实 Chromium。下表所列离线命令退出 0。GitHub 实施 PR 与生产模拟以外的结果分别记录。
+## 2026-12-24（悉尼）接入复验
+
+基线 `ec77246`，维护 [PR #3](https://github.com/LoveMiku831/Agentship/pull/3)，[代码提交 CI](https://github.com/LoveMiku831/Agentship/actions/runs/51357659329) 的 test、mock-result、opencode-boundary 三项必需检查均成功。actionlint 1.7.12、git diff --check 退出 0，增量凭据与私有工单标识扫描无匹配。下表所列本地命令与资源变更均退出 0。产品端到端验收仍未通过。
+
+| 场景 | 结果 | 证据 |
+| --- | --- | --- |
+| A01–A03、A06–A08、A10–A11、A17 | PASS_LOCAL / PASS_MOCK | `npm run check` 通过 3 个 Vitest 和 23 个 Node 用例，Linux 隔离用例由 CI 运行。`npm run test:e2e` 在本机正常重跑 3/3。`npm run smoke:mock` 1/1。真实产品 PR 和模型路由仍待验证。 |
+| A04、A05、A09、A16、A18 | PASS_LOCAL | `npm run test:integration` 8/8。覆盖成功及重复投递 HTTP 200、错误签名、跨月预留、未知转占额、账单核销、重复执行、部署失败和缺失回调补偿。账单与模型数据为 fixture。 |
+| 基础设施 | PASS_LIVE | 远程 `wrangler d1 migrations apply DB --remote` 应用 0001–0005。回读 deliveries、jobs、model_usage、deployments 及 retain_unknown_usage。首次部署源为已合并的 main。健康 200、无令牌账本 401、认证账本 200、无效部署回调 400，定时器配置为每 5 分钟。 |
+| 模型价格及配置 | PASS_LOCAL | `npm run models:check -- --static`、`npm run setup:cloudflare -- --prepare`、`wrangler deploy --dry-run` 成功。初次部署策略 `30de9d91…c192` 与当时 main 一致，维护分支策略 `1dcc762c…87dc`，合并后需重新部署。 |
+| A12–A15、A18 真实样本 | BLOCKED_EXTERNAL | 手动标题需求与重访进度需求均仍有效，`npm run smoke:live -- --case manual-title` 和 `--case linear-progress` 仅预览。已创建真实 Linear 验收单，保留 Todo 和 ai-simple。无付费授权，未触发。生产账本阶段数 0，预留和未知占额均为 0。无账单实付、估算、Token、耗时或通过率样本。 |
+
+未对生产主动制造故障。首次 Pages 创建被 CLI 的 Workers 转发拦截，退出 1。确认没有同名项目后选择原生 Pages 直传，退出 0。没有向 main 推送或自动合并。
+
+## 2026-12-13（悉尼）历史基线
+
+使用 Node 24.15.0、npm 11.12.1、Git 2.45.1、Wrangler 4.173.1 和真实 Chromium。下表所列离线命令退出 0。
 
 | ID | 结果 | 命令和证据 |
 | --- | --- | --- |
@@ -15,8 +31,8 @@
 | A09 | PASS_LOCAL | 原子预留、重复结算、跨月记账、余额阻断和未知费用占额在本地 D1 验证。 |
 | A10 | PASS_LOCAL | 原始 base 上产品断言失败，mock 修复生成新补丁后通过。 |
 | A11 | PASS_LOCAL | 固定修复次数、重复失败升级、非业务失败拦截、验证失败时零发布。 |
-| A12 | BLOCKED_EXTERNAL | GitHub 项目密钥、Worker、Actions PR 权限和小额授权待设置。 |
-| A13 | BLOCKED_EXTERNAL | 需配置真实 Linear team/project/标签与签名 webhook。 |
+| A12 | BLOCKED_EXTERNAL | GitHub Actions PR 权限已开启。供应商密钥、Worker 和小额授权待设置。 |
+| A13 | BLOCKED_EXTERNAL | 已选定 Linear team、创建项目及标签，Worker 的运行凭据和签名 Webhook 待配置。 |
 | A14 | BLOCKED_EXTERNAL | 最终上线验收需要用户审核并合并真实产品 PR。 |
 | A15 | BLOCKED_EXTERNAL | 无已授权 Pages 账号和生产 URL。预期部署的 `version.json` 与发布 SHA 一致。 |
 | A16 | PASS_LOCAL | 部署单测及 D1 测试覆盖 stale / 非 main、HTTP 和 SHA 错误、回调重试、普通及 squash 合并祖先匹配、缺失回调补偿。 |
@@ -67,3 +83,11 @@
 真实付费 API、实际模型工具能力以及 main 上的产品 PR 和部署为 BLOCKED_EXTERNAL。模拟流量中的 Token 仅用于测试，不计入生产样本。
 
 本地洁净安装后，`npm run check`、`npm run test:integration`、`npm run test:e2e`、`npm run smoke:mock` 均退出 0。21 个单测通过，Linux 容器实测用例在本地 Windows 跳过。8 个集成测试与 3 个 Chromium 用例通过。actionlint、静态预检及 D1 0005 本地迁移退出 0。默认预检缺少本地 API Key 时退出 1，未发起端点请求。
+
+## 生产接入验收 · 2026-12-13（悉尼）
+
+- **S1 `PASS_MOCK`**。PR #2 人工合并后，在 `main` 的 `ec77246287b25e38d5b4681fe9eadad40805359c` 上触发 `mock`。`prepare`、`authorize_mock`、`code`、`verify` 成功，真实授权与结算、修复、发布及 Worker 回写按条件跳过。 [Runner 作业和 Artifact](https://github.com/LoveMiku831/Agentship/actions/runs/49027169272)
+- 下载了 `prepared`、`candidate-first`、`verification-first`。`check-result.json` 为 `PASS`，退出码 `0`。候选补丁仅触及 `apps/microlearn/src/agentship-mock.ts`，其 SHA-256 独立复算为 `ab358c1a49b4dba18540398c1fedb1f51d0cb112504be481683c56594fe0990d`。运行政策指纹 `30de9d91ebd234bad91a6eae0030fda044eea45db5f3f5b5d5ac7307e198c192` 与本地 main 配置预览一致。
+- **S2 部分完成**。GitHub API 回读确认 Actions 默认 `read`，创建和批准 PR 开关已获授权开启。两个部署环境均只允许 `main`。Linear 已创建 AgentShip 项目及四个标签，复用 `Todo` 和 `Done`。Cloudflare 尚未授权，生产 Worker、D1（包括 `0005_model_policy.sql`）、Pages、签名 Webhook、Worker 政策指纹及账本待验收。main 的 Pages 工作流已跳过。 [Pages 运行](https://github.com/LoveMiku831/Agentship/actions/runs/49026743460)
+- **S3 静态预检通过**。`setup:models -- --file config/policy.json`、`models:check -- --static`、`models:list` 和 OpenAI + DeepSeek 预览均退出 `0`。混合预览的 medium 路由使用 GPT-5.4 规划和升级、DeepSeek Flash 编码和首次修复。预览返回 `saved: false`。供应商密钥及真实模型调用仍待验证。
+- **S4 `BLOCKED_EXTERNAL`**。真实推理、手动及 Linear 工单、跨供应商工单、产品 PR 与 Pages 发布均尚未执行。真实模型样本为 0，实际用量、成本、耗时和通过率待采集。

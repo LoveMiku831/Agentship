@@ -1,6 +1,6 @@
 # 交付状态
 
-开发分支 `feat/agentship-v1`，基线 `2a4ddbf0ef5e8eee0ddcf1b4196b0fefb711d410`。
+2026-12-24（悉尼）接入分支 `codex/v1-live-acceptance`，见 [维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3)。以下 M0–M8 为原实施阶段的历史记录，本轮以 S1–S4 为准。
 
 | 里程碑 | 本地 | 外部 |
 | --- | --- | --- |
@@ -14,16 +14,27 @@
 | M7 验收与预检 | PASS_LOCAL | BLOCKED_EXTERNAL · 尚无真实收费与生产样本 |
 | M8 GitHub 交付 | PASS_LOCAL | [实施 PR #2 与 CI](https://github.com/LoveMiku831/Agentship/pull/2/checks) |
 
-审核入口为实施 PR #2。CI 状态以当前提交的 Checks 为准。生产验收仍为 BLOCKED_EXTERNAL，按 [人工操作](HUMAN_ACTIONS.md) 继续。见 [验收证据](ACCEPTANCE.md)。
+实施 PR #2 已于 2026-12-13（悉尼）人工合并，生产验收基线为 `ec77246287b25e38d5b4681fe9eadad40805359c`。 [实施 PR #2](https://github.com/LoveMiku831/Agentship/pull/2)
 
 ## 独立验收 R1–R8
 
-当前实施分支为 `feat/agentship-v1`，更新同一张实施 PR。 [PR #2 和当前 CI](https://github.com/LoveMiku831/Agentship/pull/2/checks)
+独立开发验收在 `feat/agentship-v1` 的 `af2a84ef3ff15fe5dbb97f2638eb71e8f77196dc` 通过。 [PR #2 的 CI](https://github.com/LoveMiku831/Agentship/actions/runs/49022810273)
 
 | 项目 | 当前证据 |
 | --- | --- |
 | R1 编码依赖 | 编码与修复共用锁文件安装。 |
 | R2 Linear 复查 | 本地 D1 验证发起收费前复查、失效取消与暂时错误。 |
-| R3 GitHub Mock | PR CI 调用同一 reusable attempt。生产主入口 mock 在人工合并后验证。 |
+| R3 GitHub Mock | PR CI 调用同一 reusable attempt。生产主入口 mock 已在 main 验证。 |
 | R4–R7 模型配置 | 共用政策、协议适配、两类执行器、D1 成本记录和 CLI。实付模型验证 BLOCKED_EXTERNAL。 |
 | R8 交付 | 最近的本地和远端证据见 [验收记录](ACCEPTANCE.md)。 |
+
+## 生产接入 S1–S4
+
+| 阶段 | 当前状态 |
+| --- | --- |
+| S1 初始化 | `PASS_MOCK`。[main Runner](https://github.com/LoveMiku831/Agentship/actions/runs/49027169272) 通过。main 已要求 PR 与三项 CI 检查，禁止直接推送和强推。 |
+| S2 外部服务 | `PASS_LIVE` 限已回读的资源。Worker、D1 五项迁移、Cron 注册、认证账本、Pages 空项目、Linear 项目与验收单均已核实。接单及发布验收见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
+| S3 模型配置 | `PASS_LOCAL`。已按标准费率修正 GPT-5.4 的估算价格。新策略需在维护 PR 人工合并后与 Worker 同步。真实账户与工具调用仍为 `BLOCKED_EXTERNAL`。 |
+| S4 真实验收 | `BLOCKED_EXTERNAL`。没有付费授权。手动单仅预览，Linear 验收单未加 ai-ready。无产品 PR 和生产部署样本。 |
+
+恢复时先按 [接入清单](HUMAN_ACTIONS.md) 回查外部状态，再补录 [验收证据](ACCEPTANCE.md)。部署前核对 main 和 Worker 策略，保留人工合并门禁。
