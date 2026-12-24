@@ -1,0 +1,40 @@
+name: Retry failed Linear job
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Previous AgentShip job ID (linear-UUID). Queues one live retry.
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  retry:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: agentship-control
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify policy and enqueue through the dispatcher
+        env:
+          RETRY_JOB_ID: ${{ inputs.job_id }}
+          AGENTSHIP_WORKER_URL: ${{ vars.AGENTSHIP_WORKER_URL }}
+          AGENTSHIP_INTERNAL_TOKEN: ${{ secrets.AGENTSHIP_INTERNAL_TOKEN }}
+        run: |
+          node scripts/smoke-live.mjs --check
+          node --input-type=module <<'NODE'
+          import { workerCall } from './scripts/control-plane.mjs';
+          const id = process.env.RETRY_JOB_ID;
+          const linearId = /^linear-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+          if (!linearId.test(id)) throw new Error('INVALID_LINEAR_JOB_ID');
+          const { jobId } = await workerCall(process.env, '/internal/jobs/' + id + '/retry', {});
+          if (!linearId.test(jobId)) throw new Error('INVALID_RETRY_RESPONSE');
+          console.log('Queued AgentShip ' + jobId);
+          NODE

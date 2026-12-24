@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { applyCandidate, git } from '../scripts/check-patch.mjs';
 import { publishCandidate, startRepair, verifyCandidate } from '../scripts/agent-run.mjs';
+import { repairAllowed } from '../scripts/quality.mjs';
 import { normalizeTicket, policy } from '../scripts/ticket.mjs';
 
 function fixture(t) {
@@ -136,4 +137,75 @@ test('a failing product test repairs from the original candidate and verifies th
   assert.equal(repaired.status, 'PASS');
   assert.notEqual(repaired.digest, first.digest);
   assert.equal(git(f.cwd, 'rev-parse', 'HEAD').trim(), f.ticket.baseSha);
+});
+
+test('whitespace is repairable only on the verified patch and must be fixed before publication', async t => {
+  const f = fixture(t);
+  const file = join(f.cwd, f.productPath);
+  const directory = dirname(f.patchPath);
+  const prompt = join(directory, 'prompt.md');
+  const original = 'export const text = "candidate only";  \n \t// indent\n\n';
+  const reset = () => git(f.cwd, 'reset', '--hard', f.ticket.baseSha);
+  f.patch(() => {
+    writeFileSync(file, original);
+    git(f.cwd, 'add', '-A');
+  });
+  const first = verifyCandidate(f.cwd, f.patchPath, f.ticket, () => assert.fail('premature gate'));
+  assert.equal(first.status, 'FAILED');
+  assert.equal(first.gate, 'whitespace');
+  assert.equal(first.failure, 'QUALITY');
+  assert.deepEqual(first.files, [f.productPath]);
+  assert.match(first.log, /:1: trailing whitespace\./);
+  assert.match(first.log, /:2: space before tab in indent\./);
+  assert.match(first.log, /new blank line at EOF/);
+  assert.doesNotMatch(first.log, /candidate only/);
+  assert.equal(repairAllowed(f.ticket, 'live', 1, first), true);
+  assert.equal(repairAllowed(f.ticket, 'live', 3, first), false);
+  reset();
+  await assert.rejects(publishCandidate({ ...f, verified: { ...first, status: 'PASS' } }), /whitespace/);
+  reset();
+  writeFileSync(prompt, 'Original goal');
+  for (const invalid of [{ digest: 'changed' }, { signature: 'changed' }, { gate: 'test' }, { failure: 'SCOPE' }]) {
+    assert.throws(() => startRepair(f.cwd, directory, f.patchPath, { ...first, ...invalid }, f.ticket),
+      /REPAIR_BASE_MISMATCH/);
+    reset();
+  }
+  assert.equal(readFileSync(prompt, 'utf8'), 'Original goal');
+  startRepair(f.cwd, directory, f.patchPath, { ...first, log: 'untrusted replacement' }, f.ticket);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  assert.match(readFileSync(prompt, 'utf8'), /trailing whitespace/);
+  assert.doesNotMatch(readFileSync(prompt, 'utf8'), /untrusted replacement|candidate only/);
+  f.patch(() => {
+    writeFileSync(file, 'export const text = "candidate only";\n\t// indent\n');
+    git(f.cwd, 'add', '-A');
+  });
+  const gates = [];
+  const repaired = verifyCandidate(f.cwd, f.patchPath, f.ticket, (_, [, gate]) => {
+    gates.push(gate);
+    return { status: 0 };
+  });
+  assert.deepEqual(gates, ['lint', 'typecheck', 'test', 'build']);
+  assert.equal(repaired.status, 'PASS');
+  assert.notEqual(repaired.digest, first.digest);
+});
+
+test('whitespace never masks an out-of-scope file, unsafe mode, binary, deletion or conflict marker', t => {
+  const f = fixture(t);
+  for (const kind of ['outside', 'executable', 'binary', 'delete', 'conflict']) {
+    f.patch(() => {
+      const path = f.productPath.replace('fixture.ts', 'other.ts');
+      writeFileSync(join(f.cwd, path), 'export const other = 1; \n');
+      if (kind === 'outside') writeFileSync(join(f.cwd, 'outside.ts'), 'export {};\n');
+      if (kind === 'binary') writeFileSync(join(f.cwd, f.productPath), Buffer.from([0, 1]));
+      if (kind === 'delete') rmSync(join(f.cwd, f.productPath));
+      if (kind === 'conflict') writeFileSync(join(f.cwd, f.productPath), '<<<<<<< HEAD\n');
+      git(f.cwd, 'add', '-A');
+      if (kind === 'executable') git(f.cwd, 'update-index', '--chmod=+x', path);
+    });
+    const result = verifyCandidate(f.cwd, f.patchPath, f.ticket, () => assert.fail('unsafe gate'));
+    assert.equal(result.failure, 'SCOPE', kind);
+    assert.equal(repairAllowed(f.ticket, 'live', 1, result), false);
+    assert.equal(result.log, undefined);
+    git(f.cwd, 'reset', '--hard', f.ticket.baseSha);
+  }
 });

@@ -176,6 +176,36 @@ test('authenticates Linear deliveries and ignores ineligible issues before dispa
   assert.equal((await f.send('/internal/jobs/manual', {}, 'invalid')).status, 401);
 });
 
+test('explicit Linear retry preserves the failed job and queues the same revision only once', async t => {
+  const f = await fixture(t);
+  const entry = issue();
+  f.mocks.issues.set(entry.id, entry);
+  await f.webhook(entry);
+  await eventually(() => Promise.resolve(f.mocks.dispatches.length), count => count === 1);
+  const id = f.mocks.dispatches[0].inputs.job_id;
+  const path = `/internal/jobs/${id}`;
+  const claim = { runId: '10', runAttempt: 1, baseSha };
+  assert.equal((await f.send(path + '/claim', claim)).status, 200);
+  assert.equal((await f.send(path + '/retry', {})).status, 409);
+  const failure = { ...claim, status: 'FAILED', errorCode: 'SCOPE', eventId: 'run:10:result', firstPass: false };
+  assert.equal((await f.send(path + '/result', failure)).status, 200);
+  assert.equal((await f.send(path + '/retry', {}, 'invalid')).status, 401);
+  const retry = await f.send(path + '/retry', {});
+  assert.equal(retry.status, 201);
+  const { jobId } = await retry.json();
+  assert.notEqual(jobId, id);
+  assert.equal((await f.send(path + '/retry', {})).status, 409);
+  const { results } = await f.db.prepare('SELECT * FROM jobs ORDER BY retry_generation').all();
+  assert.equal(results.length, 2);
+  const [old, next] = results;
+  assert.deepEqual([old.job_id, old.status, old.error_code, old.run_id], [id, 'FAILED', 'SCOPE', '10']);
+  assert.deepEqual([next.job_id, next.status, next.retry_generation, next.base_sha], [jobId, 'QUEUED', 1, null]);
+  assert.equal(next.issue_id, entry.id);
+  assert.equal(next.revision_hash, old.revision_hash);
+  await f.scheduled();
+  assert.deepEqual(f.mocks.dispatches.map(d => d.inputs.job_id), [id, jobId]);
+});
+
 test('persists and deduplicates deliveries, revisions, claims, results and Linear comments', async t => {
   const f = await fixture(t);
   const entry = issue();
