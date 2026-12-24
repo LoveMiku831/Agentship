@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { normalizeUsage, providerRequest, reasoningFields } from './providers.mjs';
 
 const maxBytes = 4_000_000;
@@ -87,6 +88,9 @@ function usageStream(contentType, provider, model, signatures, finish) {
 
 export function createModelRelay({ provider, model, stage, key, transport, signal }) {
   const signatures = provider.kind === 'gemini' ? new Map() : null;
+  // The free project allows 15 RPM. Share 12 starts/minute across tool and
+  // background requests in this stage, leaving headroom for adjacent stages.
+  let nextStart = 0;
   let requests = 0;
   let priced = 0;
   let failure = null;
@@ -102,6 +106,15 @@ export function createModelRelay({ provider, model, stage, key, transport, signa
       if (provided?.model !== model.id || !Array.isArray(provided.messages)) {
         res.writeHead(400).end();
         return;
+      }
+      if (signatures && stage.provider === 'gemini-free') {
+        // Recheck after waking: another waiting request may have taken this slot.
+        while (failure !== 'MODEL_HTTP_429' && nextStart > performance.now()) {
+          await delay(Math.ceil(nextStart - performance.now()), undefined, { signal });
+        }
+        if (res.destroyed) return;
+        signal?.throwIfAborted();
+        nextStart = performance.now() + 5000;
       }
       if (signatures && failure === 'MODEL_HTTP_429') {
         res.writeHead(429).end();
