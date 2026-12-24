@@ -33,10 +33,10 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
       <div className="course-progress">
         <h2>{t.progress}</h2>
         <p><strong>{completed.length}</strong> / {lessons.length} {t.lessonsComplete}</p>
-        <progress aria-label="Course progress" max={lessons.length} value={completed.length} />
+        <progress aria-label={t.progressLabel} max={lessons.length} value={completed.length} />
       </div>
     </section>
-    <section className="units" aria-label="Course units">
+    <section className="units" aria-label={t.unitsLabel}>
       {units.map(unit => <article className="unit" key={unit.id}>
         <header>
           <h2>{t.unitTitle(unit.title)}</h2>
@@ -47,7 +47,7 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
             <a href={`#${lesson.id}`}>
               <span>{t.lessonTitle(lesson.title)}</span>
               {completed.includes(lesson.id)
-                ? <span className="complete" aria-label="Completed">✓</span>
+                ? <span className="complete" aria-label={t.completed}>✓</span>
                 : <span className="arrow" aria-hidden="true">↗</span>}
             </a>
           </li>)}
@@ -70,7 +70,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
     <a className="back" href="#">{t.backToCourse}</a>
     <div className="lesson-reading">
       <p className="category">{unit ? t.unitTitle(unit.title) : ''}</p>
-      <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ Completed</span>}</h1>
+      <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ {t.completed}</span>}</h1>
       <p>{t.lessonReading(lesson.reading)}</p>
     </div>
     <form onSubmit={event => {
@@ -106,6 +106,11 @@ function App() {
   const [completed, setCompleted] = useState(initialProgress);
   const [storageError, setStorageError] = useState(false);
   const [lang, setLang] = useState<Lang>('en');
+  const t = i18n[lang];
+  useEffect(() => {
+    document.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
+    document.title = `${t.brand} — ${t.unitTitle(units[0].title)}`;
+  }, [lang, t]);
   useEffect(() => {
     const update = () => {
       setActive(currentLesson());
@@ -126,22 +131,22 @@ function App() {
   return <>
     <header className="site-header">
       <div className="layout header-row">
-        <a className="brand" href="#"><span aria-hidden="true">M</span> {i18n[lang].brand}</a>
+        <a className="brand" href="#"><span aria-hidden="true">M</span> {t.brand}</a>
         <div className="header-actions">
-          <select value={lang} onChange={e => setLang(e.target.value as Lang)}>
-            <option value="en">English</option>
-            <option value="zh">简体中文</option>
+          <select aria-label={t.language} value={lang} onChange={e => setLang(e.target.value === 'zh' ? 'zh' : 'en')}>
+            <option value="en" lang="en">English</option>
+            <option value="zh" lang="zh-Hans">简体中文</option>
           </select>
-          <a className="header-link" href="#">{i18n[lang].courseOverview}</a>
+          <a className="header-link" href="#">{t.courseOverview}</a>
         </div>
       </div>
     </header>
     <main className="layout">
-      {storageError && <p className="notice" role="status">{i18n[lang].savingError}</p>}
-        {lesson
+      {storageError && <p className="notice" role="status">{t.savingError}</p>}
+      {lesson
         ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} lang={lang} />
         : active
-          ? <section className="lesson"><h1>{i18n[lang].lessonNotFound}</h1><a className="back" href="#">{i18n[lang].backToCourse}</a></section>
+          ? <section className="lesson"><h1>{t.lessonNotFound}</h1><a className="back" href="#">{t.backToCourse}</a></section>
           : <Course completed={completed} lang={lang} />}
     </main>
   </>;
