@@ -64,6 +64,12 @@ export function migratePolicy(config) {
 function validateProvider(id, provider) {
   verify(slug.test(id) && only(provider, ['kind', 'baseUrl', 'secret', 'protocol', 'discovery']) && https(provider.baseUrl) &&
     ['responses', 'chat'].includes(provider.protocol) && typeof provider.discovery === 'boolean', `Invalid provider ${id}`);
+  // The free project must never resolve the general (potentially billable) Gemini key.
+  if (id === 'gemini-free') {
+    verify(provider.kind === 'gemini' && provider.baseUrl === presets.gemini.baseUrl &&
+      provider.protocol === 'chat' && provider.secret === 'GEMINI_FREE_API_KEY', 'Invalid Gemini free project binding');
+    return;
+  }
   if (provider.kind === 'custom') {
     verify(provider.protocol === 'chat' && customSecret.test(provider.secret), `Invalid custom provider secret or protocol: ${id}`);
     return;

@@ -247,8 +247,8 @@ test('the D1 ledger serializes stage authorization, settles real usage and retai
   assert.equal((await register('101', ticket)).status, 409);
   assert.equal((await register('102', { ...ticket, title: 'Maintain Stripe payments' })).status, 202);
   const stage = (input, runId = '100') => f.send(`/internal/jobs/manual-${runId}/stage`, { runId, runAttempt: 1, policyHash: activePolicyFingerprint, ...input });
-  const plan = { action: 'reserve', stage: 'plan', attempt: 1, key: 'strong-plan', provider: 'openai', backend: 'none', model: 'gpt-5.4', effort: 'medium' };
-  const code = { action: 'reserve', stage: 'code', attempt: 1, key: 'cheap', provider: 'openai', backend: 'codex', model: 'gpt-5.4-mini', effort: 'medium' };
+  const plan = { action: 'reserve', stage: 'plan', attempt: 1, key: 'gemini-plan', provider: 'gemini-free', backend: 'none', model: 'gemini-3.5-flash-lite', effort: 'medium' };
+  const code = { action: 'reserve', stage: 'code', attempt: 1, key: 'gemini-code', provider: 'gemini-free', backend: 'opencode', model: 'gemini-3.1-flash-lite', effort: 'medium' };
   assert.equal((await (await stage(code)).json()).reason, 'STAGE_ORDER');
   assert.equal((await stage({ ...plan, model: 'unapproved' })).status, 409);
   const decisions = await Promise.all([stage(plan), stage(plan)]);
@@ -259,13 +259,13 @@ test('the D1 ledger serializes stage authorization, settles real usage and retai
   await f.db.prepare("UPDATE model_usage SET month = ? WHERE stage = 'plan'").bind(previous).run();
   const settlement = { action: 'settle', stage: 'plan', attempt: 1, usage: { input: 90, output: 80, reasoning: 10 } };
   const settled = await (await stage(settlement)).json();
-  assert.equal(settled.cost_microusd, 1425);
+  assert.equal(settled.cost_microusd, 227);
   assert.equal(settled.month, previous);
-  assert.equal((await (await stage({ ...settlement, usage: { input: 0, output: 0 } })).json()).cost_microusd, 1425);
+  assert.equal((await (await stage({ ...settlement, usage: { input: 0, output: 0 } })).json()).cost_microusd, 227);
   assert.equal((await (await stage(code)).json()).authorized, true);
   const spending = async () => (await (await f.summary()).json()).metrics.spend;
   const pending = await spending();
-  assert.deepEqual(pending, { pricedStages: 1, stages: 2, actualMicrousd: null, estimatedMicrousd: 1425,
+  assert.deepEqual(pending, { pricedStages: 1, stages: 2, actualMicrousd: null, estimatedMicrousd: 227,
     reservedMicrousd: 310000, unknownHeldMicrousd: 0, heldMicrousd: 310000 });
   assert.equal((await f.send('/internal/jobs/manual-100/result', {
     runId: '100', runAttempt: 1, status: 'FAILED', eventId: '100:1:result', errorCode: 'QUALITY'
@@ -369,7 +369,7 @@ test('smoke:mock signs a Linear ticket, plans, verifies and publishes a Git cand
   const jobId = f.mocks.dispatches[0].inputs.job_id;
   const env = {
     GITHUB_RUN_ID: '600', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: gitSha,
-    LINEAR_JOB_ID: jobId, OPENAI_API_KEY: 'fixture-only'
+    LINEAR_JOB_ID: jobId, GEMINI_FREE_API_KEY: 'fixture-only'
   };
   const call = async (_env, path, body) => {
     const response = await f.send(path, body);
@@ -384,9 +384,10 @@ test('smoke:mock signs a Linear ticket, plans, verifies and publishes a Git cand
     call, planner: (ticket, stage, key) => requestPlan(ticket, stage, key, {
       paths: [titleFile, progressFile],
       fetch: async (_url, options) => {
-        assert.equal(JSON.parse(options.body).model, 'gpt-5.4');
-        return Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(plan) }] }],
-          usage: { input_tokens: 110, output_tokens: 95 } });
+        assert.equal(String(_url), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+        assert.equal(JSON.parse(options.body).model, 'gemini-3.5-flash-lite');
+        return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(plan) } }],
+          usage: { prompt_tokens: 110, completion_tokens: 95 } });
       }
     })
   });
@@ -394,7 +395,8 @@ test('smoke:mock signs a Linear ticket, plans, verifies and publishes a Git cand
   assert.match(await readFile(join(runDir, 'prompt.md'), 'utf8'), /Update title and progress/);
   const code = await reserveStage(env, runDir, 'code', 1, call);
   assert.equal(code.authorized, true);
-  assert.equal(code.model, 'gpt-5.4-mini');
+  assert.equal(code.model, 'gemini-3.1-flash-lite');
+  assert.equal(code.backend, 'opencode');
   await writeFile(join(cwd, titleFile), 'export const title = "AI foundations";\n');
   await writeFile(join(cwd, progressFile), 'export const progress = 1;\n');
   git(cwd, 'add', '-A');
@@ -464,7 +466,7 @@ test('Linear is rechecked after queueing and before each paid authorization', as
     const identity = { runId: String(750 + index), runAttempt: 1, baseSha };
     assert.equal((await f.send(`/internal/jobs/${job}/claim`, identity)).status, 200);
     const endpoint = `/internal/jobs/${job}/stage`;
-    const stage = { ...identity, action: 'reserve', stage: 'code', attempt: 1, policyHash: activePolicyFingerprint, key: 'cheap', provider: 'openai', backend: 'codex', model: 'gpt-5.4-mini', effort: 'low' };
+    const stage = { ...identity, action: 'reserve', stage: 'code', attempt: 1, policyHash: activePolicyFingerprint, key: 'gemini-code', provider: 'gemini-free', backend: 'opencode', model: 'gemini-3.1-flash-lite', effort: 'low' };
     if (variant === 'labels') entry.labels = { nodes: [] };
     if (variant === 'revision') entry.title += ' with revised requirements';
     if (variant === 'archive') entry.archivedAt = new Date().toISOString();

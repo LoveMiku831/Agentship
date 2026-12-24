@@ -34,7 +34,7 @@
 | --- | --- |
 | S1 初始化 | `PASS_MOCK`。[main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51362583604) 及 [手动 Mock](https://github.com/LoveMiku831/Agentship/actions/runs/51363266113) 成功。main 要求 PR 与三项 CI 检查。 |
 | S2 外部服务 | `PASS_LIVE`。真实 Linear 签名和 HTTP 200、D1 接单去重、范围拦截、自动评论、定时任务和 [Pages 自动发布](https://github.com/LoveMiku831/Agentship/actions/runs/51362583677) 已验证。详见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
-| S3 模型配置 | `PASS_LOCAL` 静态路由与费率，`PASS_LIVE` 认证账本和 Worker 与 main 策略一致性。真实模型可用性和工具调用仍为 `BLOCKED_EXTERNAL`。 |
-| S4 真实验收 | `BLOCKED_EXTERNAL`。未获付费授权，模型密钥未设置。手动单仅预览，Linear 产品单未加 ai-ready。尚无自动产品 PR、对应发布和 Done 回写样本。 |
+| S3 模型配置 | `PASS_LIVE` 限独立免费项目、模型目录与密钥名称核验。`PASS_LOCAL` 覆盖 Gemini 专用路由和工具调用转发。需在合并后同步 Worker。 |
+| S4 真实验收 | `BLOCKED_EXTERNAL`。仅授权 Gemini 免费层，正式产品任务等待审核后的策略发布。产品 PR、对应发布和 Done 回写需独立验证。 |
 
 恢复时先按 [接入清单](HUMAN_ACTIONS.md) 回查外部状态，再补录 [验收证据](ACCEPTANCE.md)。部署前核对 main 和 Worker 策略，保留人工合并门禁。

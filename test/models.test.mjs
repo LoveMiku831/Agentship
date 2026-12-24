@@ -8,9 +8,10 @@ import { planRun, prepareRun } from '../scripts/control-plane.mjs';
 import { requestPlan } from '../scripts/plan.mjs';
 import { policy } from '../scripts/ticket.mjs';
 import { modelPolicy, policyFingerprint, validatePolicy } from '../scripts/model-policy.mjs';
-import { normalizeUsage } from '../scripts/providers.mjs';
+import { activeModelSecrets } from '../scripts/model-cli.mjs';
+import { normalizeUsage, providerRequest } from '../scripts/providers.mjs';
 import { normalizeTicket } from '../scripts/ticket.mjs';
-import { legacyPolicy, mixedPolicy, withModel } from './model-fixtures.mjs';
+import { legacyPolicy, mixedPolicy, openAIPolicy, withModel } from './model-fixtures.mjs';
 
 const paths = ['apps/microlearn/src/content.ts'];
 const ticket = { complexity: 'medium', risk: 'product', allowedScope: paths };
@@ -18,16 +19,55 @@ const candidate = { summary: 'Edit title', files: paths, steps: ['Update heading
 
 test('routes all tiers, rejects sensitive work and rejects unpriced models', () => {
   assert.equal(selectRoute({ ...ticket, complexity: 'simple' }).plan, null);
-  assert.equal(selectRoute(ticket).plan.model, policy.models.strong.id);
-  assert.equal(selectRoute(ticket).code.model, policy.models.cheap.id);
+  assert.equal(selectRoute(ticket).plan.model, 'gemini-3.5-flash-lite');
+  assert.equal(selectRoute(ticket).code.model, 'gemini-3.1-flash-lite');
   const complex = selectRoute({ ...ticket, complexity: 'complex' });
   assert.equal(complex.plan.effort, 'high');
-  assert.equal(complex.code.model, policy.models.strong.id);
+  assert.equal(complex.code.model, 'gemini-3.5-flash-lite');
   assert.equal(complex.repairs.length, 1);
   assert.equal(selectRoute({ ...ticket, risk: 'sensitive' }).status, 'NEEDS_REVIEW');
   const broken = structuredClone(policy);
-  delete broken.models.cheap.price;
+  delete broken.models['gemini-code'].price;
   assert.throws(() => selectRoute(ticket, broken), /Unpriced/);
+});
+
+test('only the isolated free project can serve any active stage, including retries', () => {
+  assert.deepEqual(activeModelSecrets(), ['GEMINI_FREE_API_KEY']);
+  assert.deepEqual(activeModelSecrets(openAIPolicy()), ['OPENAI_API_KEY']);
+  for (const complexity of ['simple', 'medium', 'complex']) {
+    const route = selectRoute({ ...ticket, complexity });
+    for (const spec of [route.plan, route.code, ...route.repairs].filter(Boolean)) {
+      assert.equal(spec.provider, 'gemini-free');
+      assert.equal(spec.backend, spec === route.plan ? 'none' : 'opencode');
+    }
+  }
+  for (const replacement of [{ secret: 'GEMINI_API_KEY' }, { secret: 'OPENAI_API_KEY' },
+    { baseUrl: 'https://example.test' }, { kind: 'custom', secret: 'CUSTOM_OTHER_API_KEY' }]) {
+    const invalid = structuredClone(policy);
+    Object.assign(invalid.providers['gemini-free'], replacement);
+    assert.throws(() => validatePolicy(invalid), /free project binding/);
+  }
+});
+
+test('Gemini discovery uses its native directory without credentials in URLs', async () => {
+  await providerRequest(policy.providers['gemini-free'], 'models', 'fixture', {
+    fetch: (url, init) => {
+      assert.equal(url.origin + url.pathname, 'https://generativelanguage.googleapis.com/v1beta/models');
+      assert.equal(url.search, '?pageSize=1000');
+      assert.equal(init.method, 'GET');
+      assert.equal(init.redirect, 'error');
+      assert.deepEqual(init.headers, { 'x-goog-api-key': 'fixture' });
+      return Response.json({ models: [] });
+    }
+  });
+});
+
+test('mock jobs never select a repository model secret', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentship-mock-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const run = await prepareRun({ GITHUB_RUN_ID: '81', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'b'.repeat(40),
+    TASK_MODE: 'mock', TASK_COMPLEXITY: 'medium' }, dir);
+  for (const key of ['planSecret', 'codeSecret', 'repairSecret', 'escalationSecret']) assert.equal(run[key], '');
 });
 
 test('prices cache hits and rounds microdollars without charging reasoning twice', () => {
@@ -50,8 +90,9 @@ test('uses standard GPT-5.4 rates for both planning and escalation', () => {
 test('plans have a bounded schema and a product-only scope with structured provider usage', async () => {
   assert.throws(() => validatePlan({ ...candidate, files: ['.github/workflows/ci.yml'] }, ticket), /PLAN_SCOPE/);
   assert.throws(() => validatePlan({ ...candidate, steps: [] }, ticket), /PLAN_SCHEMA/);
-  const result = await requestPlan(ticket, selectRoute(ticket).plan, 'test-key', {
-    paths, fetch: async (url, init) => {
+  const config = openAIPolicy();
+  const result = await requestPlan(ticket, selectRoute(ticket, config).plan, 'test-key', {
+    paths, config, fetch: async (url, init) => {
       assert.equal(String(url), 'https://api.openai.com/v1/responses');
       const params = JSON.parse(init.body);
       assert.deepEqual(params.tools, []);
@@ -71,7 +112,7 @@ test('manual routing refuses an unmetered bypass and budget denial prevents plan
   const dir = await mkdtemp(join(tmpdir(), 'agentship-plan-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'a'.repeat(40), TASK_TITLE: 'Improve title',
-    TASK_COMPLEXITY: 'medium', TASK_MODE: 'live', OPENAI_API_KEY: 'test-key', AGENTSHIP_WORKER_URL: 'https://worker.test',
+    TASK_COMPLEXITY: 'medium', TASK_MODE: 'live', GEMINI_FREE_API_KEY: 'test-key', AGENTSHIP_WORKER_URL: 'https://worker.test',
     AGENTSHIP_ALLOW_UNMETERED_SMOKE: 'true' };
   await assert.rejects(() => prepareRun({ ...env, TASK_MODE: 'smoke' }, dir), /UNMETERED_SMOKE_DISABLED/);
   let calls = 0;
@@ -91,7 +132,7 @@ test('legacy policy migrates without changing models, rates, efforts or budget',
   const migrated = validatePolicy(legacy);
   assert.equal(migrated.version, 2);
   for (const complexity of ['simple', 'medium', 'complex']) {
-    assert.deepEqual(selectRoute({ ...ticket, complexity }, legacy), selectRoute({ ...ticket, complexity }));
+    assert.deepEqual(selectRoute({ ...ticket, complexity }, legacy), selectRoute({ ...ticket, complexity }, openAIPolicy()));
   }
   assert.deepEqual(migrated.models.cheap.price, modelPolicy.models.cheap.price);
 });

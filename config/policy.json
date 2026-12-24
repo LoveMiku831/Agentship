@@ -29,18 +29,18 @@
         "code": {
           "effort": "low",
           "reserve": 100000,
-          "model": "cheap"
+          "model": "gemini-code"
         },
         "repairs": [
           {
             "effort": "low",
             "reserve": 40000,
-            "model": "cheap"
+            "model": "gemini-code"
           },
           {
             "effort": "medium",
             "reserve": 60000,
-            "model": "strong"
+            "model": "gemini-strong"
           }
         ]
       },
@@ -49,23 +49,23 @@
         "plan": {
           "effort": "medium",
           "reserve": 120000,
-          "model": "strong-plan"
+          "model": "gemini-plan"
         },
         "code": {
           "effort": "medium",
           "reserve": 310000,
-          "model": "cheap"
+          "model": "gemini-code"
         },
         "repairs": [
           {
             "effort": "medium",
             "reserve": 130000,
-            "model": "cheap"
+            "model": "gemini-code"
           },
           {
             "effort": "medium",
             "reserve": 240000,
-            "model": "strong"
+            "model": "gemini-strong"
           }
         ]
       },
@@ -74,18 +74,18 @@
         "plan": {
           "effort": "high",
           "reserve": 350000,
-          "model": "strong-plan"
+          "model": "gemini-plan"
         },
         "code": {
           "effort": "medium",
           "reserve": 1450000,
-          "model": "strong"
+          "model": "gemini-strong"
         },
         "repairs": [
           {
             "effort": "medium",
             "reserve": 1200000,
-            "model": "strong"
+            "model": "gemini-strong"
           }
         ]
       }
@@ -98,13 +98,20 @@
       "secret": "OPENAI_API_KEY",
       "protocol": "responses",
       "discovery": true
+    },
+    "gemini-free": {
+      "kind": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "secret": "GEMINI_FREE_API_KEY",
+      "protocol": "chat",
+      "discovery": true
     }
   },
   "defaults": {
-    "plan": "strong-plan",
-    "code": "cheap",
-    "repair": "cheap",
-    "escalation": "strong"
+    "plan": "gemini-plan",
+    "code": "gemini-code",
+    "repair": "gemini-code",
+    "escalation": "gemini-strong"
   },
   "models": {
     "cheap": {
@@ -175,6 +182,80 @@
         "cacheWrite": null,
         "maxStandardInput": 270000,
         "source": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "verified": "2026-12-24",
+        "reasoning": "included"
+      }
+    },
+    "gemini-code": {
+      "provider": "gemini-free",
+      "id": "gemini-3.1-flash-lite",
+      "backend": "opencode",
+      "enabled": true,
+      "timeoutMs": 840000,
+      "capabilities": {
+        "planning": true,
+        "tools": true,
+        "json": "object",
+        "reasoning": "effort",
+        "usage": "standard",
+        "streamUsage": true
+      },
+      "price": {
+        "input": 250000,
+        "output": 1500000,
+        "cacheRead": 25000,
+        "cacheWrite": null,
+        "maxStandardInput": 1048576,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified": "2026-12-24",
+        "reasoning": "included"
+      }
+    },
+    "gemini-strong": {
+      "provider": "gemini-free",
+      "id": "gemini-3.5-flash-lite",
+      "backend": "opencode",
+      "enabled": true,
+      "timeoutMs": 840000,
+      "capabilities": {
+        "planning": true,
+        "tools": true,
+        "json": "object",
+        "reasoning": "effort",
+        "usage": "standard",
+        "streamUsage": true
+      },
+      "price": {
+        "input": 300000,
+        "output": 2500000,
+        "cacheRead": 30000,
+        "cacheWrite": null,
+        "maxStandardInput": 1048576,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified": "2026-12-24",
+        "reasoning": "included"
+      }
+    },
+    "gemini-plan": {
+      "provider": "gemini-free",
+      "id": "gemini-3.5-flash-lite",
+      "backend": "none",
+      "enabled": true,
+      "timeoutMs": 80000,
+      "capabilities": {
+        "planning": true,
+        "tools": false,
+        "json": "object",
+        "reasoning": "effort",
+        "usage": "standard"
+      },
+      "price": {
+        "input": 300000,
+        "output": 2500000,
+        "cacheRead": 30000,
+        "cacheWrite": null,
+        "maxStandardInput": 1048576,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
         "verified": "2026-12-24",
         "reasoning": "included"
       }

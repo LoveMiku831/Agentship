@@ -58,6 +58,50 @@ test('relay authenticates one model, shapes provider requests and collects struc
   assert.deepEqual(relay.usage(), { input: 20, output: 10, cacheRead: 3, cacheWrite: 0, reasoning: 0 });
 });
 
+test('Gemini relays restore the matching tool signature and stop on quota exhaustion', async t => {
+  const spec = stageFor(ticket, 'code', 1);
+  const settings = modelSettings(spec);
+  let count = 0;
+  const relay = createModelRelay({ ...settings, stage: spec, key: 'mock-project',
+    transport: async (url, init) => {
+      assert.equal(String(url), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+      const body = JSON.parse(init.body);
+      count++;
+      if (count === 1) {
+        const calls = [{ index: 0, id: 'one', function: { name: 'read' } },
+          { index: 0, extra_content: { google: { thought_signature: 'opaque-test-value' } } }];
+        const events = calls.map(call => ({ choices: [{ delta: { tool_calls: [call] } }] }));
+        events.push({ choices: [], usage: { prompt_tokens: 25, completion_tokens: 11 } });
+        return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('') + 'data: [DONE]\n\n',
+          { headers: { 'content-type': 'text/event-stream' } });
+      }
+      const [matching, differentId, differentName] = body.messages[0].tool_calls;
+      assert.equal(matching.extra_content.google.thought_signature, 'opaque-test-value');
+      assert.equal(differentId.extra_content, undefined);
+      assert.equal(differentName.extra_content, undefined);
+      return new Response('private quota details', { status: 429 });
+    } });
+  relay.server.listen(0, '127.0.0.1');
+  await once(relay.server, 'listening');
+  t.after(() => new Promise(resolve => { relay.server.closeAllConnections(); relay.server.close(resolve); }));
+  const send = messages => fetch('http://127.0.0.1:' + relay.server.address().port + '/v1/chat/completions', {
+    method: 'POST', headers: { authorization: 'Bearer ' + relayKey },
+    body: JSON.stringify({ model: spec.model, messages, stream: true })
+  });
+  await (await send([])).text();
+  assert.equal(relay.usage().input, 25);
+  const rejected = await send([{ role: 'assistant', tool_calls: [
+    { id: 'one', function: { name: 'read' } }, { id: 'two', function: { name: 'read' } },
+    { id: 'one', function: { name: 'edit' } }
+  ] }]);
+  assert.equal(rejected.status, 429);
+  assert.doesNotMatch(await rejected.text(), /private|opaque-test-value/);
+  assert.equal((await send([])).status, 429);
+  assert.equal(count, 2);
+  assert.equal(relay.failure(), 'MODEL_HTTP_429');
+  assert.equal(relay.usage(), null);
+});
+
 function chatStream(tool, modelName, index) {
   const data = (delta, finish_reason = null) => ({
     id: `chatcmpl-agentship-test-${index}`, object: 'chat.completion.chunk', created: 1, model: modelName,

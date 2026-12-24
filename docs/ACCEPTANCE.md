@@ -1,8 +1,14 @@
 # 验收证据
 
+## 2026-12-24（悉尼）Gemini 免费项目
+
+- **PASS_LIVE**。AgentShip 独立项目在 Google AI Studio 标为免费层级，原生模型目录验证成功，GitHub 已回读专用密钥名称。Gemini 3.1 和 3.5 Flash-Lite 在核验时各有 15 RPM、250K TPM、500 RPD。额度以[当前项目](https://aistudio.google.com/rate-limit)为准。
+- **PASS_LOCAL / PASS_MOCK**。模型策略指纹 `71c5300f342e130f09a00083602829e0dbd05a524cb7b8c9dadf05cbfdf2028a`。所有活动阶段使用同一个免费项目。费率来源 URL 的片段符号在首次预检时被拒绝，改用官方定价页后通过。最终 `npm run check` 的 Vitest 3 项、Node 27 项通过，Linux 容器项交由 CI 运行。`npm run test:integration` 8/8、`npm run smoke:mock` 1/1、`npm run test:e2e` 3/3 及 `npm run models:check -- --static` 均退出 0。
+- **BLOCKED_EXTERNAL**。待人工合并模型配置后同步 Worker，验证受保护的 Mock、真实工具调用及产品交付。无付费授权。旧的常规项目密钥未用于推理。生产计费估算和账单实付需分别核对。
+
 ## 2026-12-24（悉尼）人工合并后的生产复验
 
-[维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3) 已合并至 `86986f7286a81b78dcbc8e3680207dceaf1ccdcb`。以下为本轮最新结果，后文保留合并前的检查点。工单地址和凭据不进入公开仓库。
+[维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3) 已合并至 `86986f7286a81b78dcbc8e3680207dceaf1ccdcb`。以下为此次合并的历史结果。工单地址和凭据不进入公开仓库。
 
 | 场景 | 结果 | 证据 |
 | --- | --- | --- |
