@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { lessonIds, lessons, units } from './content';
 import type { Lesson } from './content';
-import { markComplete, parseProgress, storageKey } from './progress';
+import { markComplete, parseProgress, storageKey, getProgressNote } from './progress';
 import './styles.css';
 
 function currentLesson() {
@@ -29,7 +29,7 @@ function Course({ completed }: { completed: string[] }) {
       </div>
       <div className="course-progress">
         <h2>Your progress</h2>
-        <p><strong>{completed.length}</strong> / {lessons.length} lessons complete</p>
+        <p><strong>{getProgressNote(completed.length, lessons.length)}</strong></p>
         <progress aria-label="Course progress" max={lessons.length} value={completed.length} />
       </div>
     </section>
@@ -54,7 +54,8 @@ function Course({ completed }: { completed: string[] }) {
   </>;
 }
 
-function LessonPage({ lesson, onComplete, isCompleted }: { lesson: Lesson; onComplete: (id: string) => void; isCompleted: boolean }) {
+function LessonPage({ lesson, onComplete, completed }: { lesson: Lesson; onComplete: (id: string) => void; completed: string[] }) {
+  const isCompleted = completed.includes(lesson.id);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const finished = Object.keys(answers).length === lesson.questions.length;
@@ -66,6 +67,7 @@ function LessonPage({ lesson, onComplete, isCompleted }: { lesson: Lesson; onCom
     <a className="back" href="#">← Course overview</a>
     <div className="lesson-reading">
       <p className="category">{unit?.title}</p>
+      <p>{getProgressNote(completed.length, lessons.length)}</p>
       <h1>{lesson.title} {isCompleted && <span className="complete">✓ Completed</span>}</h1>
       <p>{lesson.reading}</p>
     </div>
@@ -128,7 +130,7 @@ function App() {
     <main className="layout">
       {storageError && <p className="notice" role="status">This browser could not save your progress.</p>}
       {lesson
-        ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} />
+        ? <LessonPage key={lesson.id} lesson={lesson} completed={completed} onComplete={id => setCompleted(previous => markComplete(previous, id))} />
         : active
           ? <section className="lesson"><h1>Lesson not found</h1><a className="back" href="#">← Course overview</a></section>
           : <Course completed={completed} />}

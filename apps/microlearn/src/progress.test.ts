@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lessonIds, lessons, units } from './content';
-import { markComplete, parseProgress } from './progress';
+import { getProgressNote, markComplete, parseProgress } from './progress';
 
 describe('course catalog and progress', () => {
   it('contains three complete units with unique, stable identifiers', () => {
@@ -22,5 +22,9 @@ describe('course catalog and progress', () => {
     expect(parseProgress('{', lessonIds)).toEqual([]);
     expect(parseProgress('{"version":2,"completed":["patterns"]}', lessonIds)).toEqual([]);
     expect(markComplete(markComplete([], 'patterns'), 'patterns')).toEqual(['patterns']);
+  });
+  it('formats the progress note', () => {
+    expect(getProgressNote(1, 12)).toBe('1 / 12 lessons complete');
+    expect(getProgressNote(0, 12)).toBe('0 / 12 lessons complete');
   });
 });
