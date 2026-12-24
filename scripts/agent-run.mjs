@@ -2,32 +2,40 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { applyCandidate, git } from './check-patch.mjs';
+import { applyCandidate, git, PatchWhitespaceError } from './check-patch.mjs';
 import { validJobId } from './ticket.mjs';
 import { identity, outputs, planRun, prepareRun, readJson, reserveStage, selectedStage, settleStage, workerCall, writeJson } from './control-plane.mjs';
 import { activePolicyFingerprint } from './model-policy.mjs';
 import { runOpenCode } from './opencode-runner.mjs';
 import { checkQuality, repairAllowed } from './quality.mjs';
 
-export function verifyCandidate(cwd, patchPath, ticket, run) {
-  let patch;
+function inspectCandidate(cwd, patchPath, ticket) {
   try {
-    patch = applyCandidate({ cwd, patchPath, ticket });
-  } catch {
+    return applyCandidate({ cwd, patchPath, ticket });
+  } catch (error) {
+    if (error instanceof PatchWhitespaceError) return error.result;
     return { status: 'FAILED', failure: 'SCOPE', exitCode: 1 };
   }
-  if (patch.status === 'NO_CHANGE') return patch;
+}
+
+export function verifyCandidate(cwd, patchPath, ticket, run) {
+  const patch = inspectCandidate(cwd, patchPath, ticket);
+  if (patch.status !== 'PATCH_OK') return patch;
   return { ...patch, ...checkQuality(cwd, run) };
 }
 
 export function startRepair(cwd, directory, candidate, previous, ticket) {
-  const checked = applyCandidate({ cwd, patchPath: candidate, ticket });
-  if (checked.status !== 'PATCH_OK' || checked.digest !== previous.digest || previous.failure !== 'QUALITY') {
+  const checked = inspectCandidate(cwd, candidate, ticket);
+  const format = previous.gate === 'whitespace';
+  const matches = format
+    ? checked.gate === 'whitespace' && checked.signature === previous.signature
+    : checked.status === 'PATCH_OK';
+  if (!matches || checked.digest !== previous.digest || previous.status !== 'FAILED' || previous.failure !== 'QUALITY') {
     throw new Error('REPAIR_BASE_MISMATCH');
   }
   const template = readFileSync(new URL('../prompts/repair.md', import.meta.url), 'utf8');
   appendFileSync(join(directory, 'prompt.md'), `\n${template}\n${JSON.stringify({
-    gate: previous.gate, signature: previous.signature, diagnostic: previous.log.slice(-4000)
+    gate: previous.gate, signature: previous.signature, diagnostic: (format ? checked.log : previous.log).slice(-4000)
   })}\n`);
 }
 

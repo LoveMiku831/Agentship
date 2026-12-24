@@ -5,8 +5,37 @@ import { pathToFileURL } from 'node:url';
 import { allowedPath, hash, matchesTicketScope, policy, validSha } from './ticket.mjs';
 
 export const git = (cwd, ...args) => execFileSync('git', args, {
-  cwd, encoding: 'utf8', maxBuffer: 2_000_000, stdio: ['ignore', 'pipe', 'pipe']
+  cwd, encoding: 'utf8', maxBuffer: 2_000_000, stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, LC_ALL: 'C' }
 });
+
+// Only the final whitespace check can produce this error. Direct application
+// and publication stay strict, even when the candidate digest matches.
+export class PatchWhitespaceError extends Error {
+  constructor(digest, files, diagnostics) {
+    super('Patch contains whitespace errors');
+    const summary = diagnostics.join('\n');
+    this.result = {
+      status: 'FAILED', failure: 'QUALITY', gate: 'whitespace', exitCode: 1,
+      digest, files, signature: hash('whitespace\n' + summary),
+      log: 'Fix only the reported whitespace without changing behavior.\n' + summary.slice(0, 3900)
+    };
+  }
+}
+
+function checkWhitespace(cwd, digest, files) {
+  try {
+    git(cwd, 'diff', '--cached', '--check', '--no-color');
+  } catch (error) {
+    if (error.status !== 2 || error.signal || error.stderr || !error.stdout) throw error;
+    // Git also reports conflict markers here. Trust only recognized diagnostic
+    // headers for checked files. Never send the echoed source lines to repair.
+    const headers = error.stdout.split(/\r?\n/).filter(line => line && !line.startsWith('+'));
+    const whitespace = /^([^:]+):[1-9]\d*: (?:trailing whitespace(?:, space before tab in indent)?|space before tab in indent|new blank line at EOF)\.$/;
+    if (!headers.length || !headers.every(line => files.includes(whitespace.exec(line)?.[1]))) throw error;
+    throw new PatchWhitespaceError(digest, files, headers);
+  }
+}
 
 export function applyCandidate({ cwd, patchPath, ticket, scope = policy.scope }) {
   if (!validSha(ticket.baseSha) || git(cwd, 'rev-parse', 'HEAD').trim() !== ticket.baseSha ||
@@ -39,7 +68,7 @@ export function applyCandidate({ cwd, patchPath, ticket, scope = policy.scope })
       !git(cwd, 'diff', '--cached', '--numstat', '-z').split('\0').filter(Boolean).every(row => /^\d+\t\d+\t/.test(row))) {
     throw new Error('Empty, oversized or binary candidate');
   }
-  git(cwd, 'diff', '--cached', '--check');
+  checkWhitespace(cwd, digest, files);
   return { status: 'PATCH_OK', digest, files };
 }
 

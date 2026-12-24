@@ -26,6 +26,14 @@ apps/microlearn/src/
 4. 从工单评论打开 Actions 和 PR。若出现 **Approve workflows to run**，先审查差异，再批准 CI。保护规则要求分支与 main 同步，且 `test`、`mock-result`、`opencode-boundary` 全部通过。检查验收条件后人工合并。[GitHub 对自动 PR 的处理](https://docs.github.com/en/actions/concepts/security/github_token)
 5. 查看 Deploy MicroLearn to Pages 和工单的部署链接，核对 `/version.json` 的 `sha` 为该次发布的 main 提交。确认上线后，仍在 Todo 的工单才会改成 Done。若失败，先查评论里的错误码。移除再加同一标签不会重跑相同修订。发布故障只重试部署，避免重复计费。
 
+## 重试失败的 Linear 工单
+
+补丁只含可识别的空白问题时，验证器会在完成范围、文件类型和操作检查后报告 `QUALITY / whitespace`。修复从同一份补丁开始，受原有预算和修复次数限制。发布前必须通过 Git 空白检查及全部质量门禁。越界、冲突标记或无法识别的补丁错误仍会阻断。
+
+根因修复合并到 main 后，确认工单内容未变，仍符合接单条件，并确认本次模型调用已获授权。打开 GitHub Actions 的 **Retry failed Linear job**，选择 main，填入上次 **AgentShip** 运行标题里的完整 `linear-<UUID>` 任务 ID。也可运行 `gh workflow run retry-linear.yml --ref main -f job_id=linear-<UUID>`，先替换占位符。
+
+工作流核对 Worker 模型策略并提交一次真实重试。Worker 仅接受失败、预算阻断、取消或无改动的 Linear 任务，保留原记录，同一代只允许创建一个后继。成功入队后等待定时调度，在新任务中查看实际执行结果。不要重新运行旧的 Actions 任务。需求已变时按新修订接单，部署失败时单独重试部署。
+
 ## 本地 Worker
 
 ```sh
