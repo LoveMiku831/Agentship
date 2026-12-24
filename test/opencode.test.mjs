@@ -102,6 +102,33 @@ test('Gemini relays restore the matching tool signature and stop on quota exhaus
   assert.equal(relay.usage(), null);
 });
 
+test('free Gemini paces concurrent requests and cancels pending work at the stage deadline', async t => {
+  const spec = stageFor(ticket, 'code', 1);
+  const controller = new AbortController();
+  const starts = [];
+  const relay = createModelRelay({ ...modelSettings(spec), stage: spec, key: 'mock-project',
+    signal: controller.signal, transport: async () => {
+      starts.push(performance.now());
+      return Response.json({ usage: { prompt_tokens: 8, completion_tokens: 2 } });
+    } });
+  relay.server.listen(0, '127.0.0.1');
+  await once(relay.server, 'listening');
+  t.after(() => new Promise(resolve => { relay.server.closeAllConnections(); relay.server.close(resolve); }));
+  const send = () => fetch('http://127.0.0.1:' + relay.server.address().port + '/v1/chat/completions', {
+    method: 'POST', headers: { authorization: 'Bearer ' + relayKey },
+    body: JSON.stringify({ model: spec.model, messages: [] })
+  });
+  const responses = await Promise.all([send(), send()]);
+  assert.deepEqual(responses.map(r => r.status), [200, 200]);
+  assert.ok(starts[1] - starts[0] >= 4900);
+  assert.equal(relay.usage().input, 16);
+  const pending = send();
+  await once(relay.server, 'request');
+  controller.abort();
+  assert.equal((await pending).status, 502);
+  assert.equal(starts.length, 2);
+});
+
 function chatStream(tool, modelName, index) {
   const data = (delta, finish_reason = null) => ({
     id: `chatcmpl-agentship-test-${index}`, object: 'chat.completion.chunk', created: 1, model: modelName,
