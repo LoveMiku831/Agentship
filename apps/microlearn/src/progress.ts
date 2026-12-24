@@ -18,3 +18,7 @@ export function parseProgress(raw: string | null, validIds: ReadonlySet<string>)
 export function markComplete(completed: string[], id: string) {
   return completed.includes(id) ? completed : [...completed, id];
 }
+
+export function getProgressNote(completedCount: number, totalCount: number) {
+  return `${completedCount} / ${totalCount} lessons complete`;
+}
