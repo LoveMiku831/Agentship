@@ -54,7 +54,7 @@ function Course({ completed }: { completed: string[] }) {
   </>;
 }
 
-function LessonPage({ lesson, onComplete }: { lesson: Lesson; onComplete: (id: string) => void }) {
+function LessonPage({ lesson, onComplete, isCompleted }: { lesson: Lesson; onComplete: (id: string) => void; isCompleted: boolean }) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const finished = Object.keys(answers).length === lesson.questions.length;
@@ -66,7 +66,7 @@ function LessonPage({ lesson, onComplete }: { lesson: Lesson; onComplete: (id: s
     <a className="back" href="#">← Course overview</a>
     <div className="lesson-reading">
       <p className="category">{unit?.title}</p>
-      <h1>{lesson.title}</h1>
+      <h1>{lesson.title} {isCompleted && <span className="complete">✓ Completed</span>}</h1>
       <p>{lesson.reading}</p>
     </div>
     <form onSubmit={event => {
@@ -128,7 +128,7 @@ function App() {
     <main className="layout">
       {storageError && <p className="notice" role="status">This browser could not save your progress.</p>}
       {lesson
-        ? <LessonPage key={lesson.id} lesson={lesson} onComplete={id => setCompleted(previous => markComplete(previous, id))} />
+        ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} />
         : active
           ? <section className="lesson"><h1>Lesson not found</h1><a className="back" href="#">← Course overview</a></section>
           : <Course completed={completed} />}
