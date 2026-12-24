@@ -39,7 +39,7 @@ npm run worker:dev
 ## GitHub
 
 1. 在仓库 Actions General 启用 **Allow GitHub Actions to create and approve pull requests**。保留默认读取权限，并用 main 分支规则要求 PR 和 CI。产品 PR 可能需要人工批准 CI，然后由维护者人工合并。 [Actions 权限设置](https://github.com/LoveMiku831/Agentship/settings/actions)
-2. 将已授权 API 项目密钥存入所选模型引用的仓库 Secret。默认是 `OPENAI_API_KEY`。确认 API 账户支持已选模型并批准试运行额度。 [仓库 Secrets](https://github.com/LoveMiku831/Agentship/settings/secrets/actions)
+2. 将已授权 API 项目密钥存入所选模型引用的仓库 Secret。本分支只选 `GEMINI_FREE_API_KEY`，对应未绑定结算的专用 Google AI Studio 项目。付费试运行需另外授权。 [仓库 Secrets](https://github.com/LoveMiku831/Agentship/settings/secrets/actions)
 3. 创建 `agentship-control` Environment，其 Secret 为 `AGENTSHIP_INTERNAL_TOKEN`。生成随机值后通过 GitHub 和 Wrangler 分别设置同一值。创建 `pages-production` Environment，其 Secret 为具有已选账号 Pages Write 权限的 `CLOUDFLARE_API_TOKEN`。根据主分支保护设置限制两个环境。 [GitHub Environments](https://github.com/LoveMiku831/Agentship/settings/environments)
 4. 在仓库 Variables 中填写 `AGENTSHIP_WORKER_URL`、`AGENTSHIP_PAGES_PROJECT`、`AGENTSHIP_PAGES_URL` 和 `CLOUDFLARE_ACCOUNT_ID`。Worker 与 Pages URL 使用直接访问的 HTTPS origin。生产 Pages 项目选择 Direct Upload、生产分支 main。 [仓库 Variables](https://github.com/LoveMiku831/Agentship/settings/variables/actions)
 
@@ -77,7 +77,17 @@ GitHub dispatch 凭据限定到 AgentShip 仓库，具有 Actions 读写、Conte
 
 ## 配置模型供应商
 
-可信配置集中在 `config/policy.json`。现有 v1 OpenAI 配置可以自动读取并迁移。生产默认保持 OpenAI 的 Plan、Code、Repair 和 Escalation 路由。
+可信配置集中在 `config/policy.json`。现有 v1 OpenAI 配置可以自动读取并迁移。本次配置使用独立的 `gemini-free` 供应商。只有 main 和 Worker 均同步审核后的策略，才可以执行工单。
+
+### 仅使用 Gemini 免费项目
+
+- 在 [AI Studio 的项目页](https://aistudio.google.com/projects) 核对 AgentShip 仍为免费层级。每次轮换密钥都要确认其所属项目。已有付费项目的 `GEMINI_API_KEY` 与专用的 `GEMINI_FREE_API_KEY` 分开保存，活动路由只读取后者。密钥名不能检测 Google 项目之后的计费变更。若项目绑定结算、免费资格不明或限额耗尽，停止提交任务。
+- simple 跳过规划。simple 和 medium 使用 Gemini 3.1 Flash-Lite 编码及第一次修复。medium 和 complex 的规划、复杂任务编码和修复、升级使用 Gemini 3.5 Flash-Lite。编码通过隔离 OpenCode，规划走 Google 官方兼容 Chat。不会自动切到另一个付费凭据。收到 HTTP 429 后本次代理不再访问上游。
+- 到 [项目速率限制](https://aistudio.google.com/rate-limit) 查看当前限额。一次编码可能请求多次。免费层提交的内容可能用于改进 Google 产品，仅能处理可公开的产品需求和源码。[数据使用规则](https://ai.google.dev/gemini-api/terms)
+- 预算控制仍启用。按 [Google 公布的标准价](https://ai.google.dev/gemini-api/docs/pricing) 计算等值估算，区分账单实付、费率估算、在途预留和未知占额。未核对账单时实付保留为空，不能用估算推断扣款。
+- [兼容接口](https://ai.google.dev/gemini-api/docs/openai) 用于推理。配置了受信任本地凭据时可运行 `npm run models:list -- --provider gemini-free` 查询原生模型目录。GitHub 的 Secret 不能直接回读到本机。
+
+### 模型配置命令
 
 ```sh
 npm run setup:models
@@ -96,6 +106,7 @@ npm run report:cost -- --json
 | --- | --- | --- | --- |
 | OpenAI | Responses，或显式配置 Chat | Codex 默认走官方 Responses。支持工具的 Chat 可配置 OpenCode | `OPENAI_API_KEY` |
 | DeepSeek | 官方兼容 Chat，支持配置 DeepSeek 的 thinking、effort 和缓存用量格式 | 支持工具调用的 Chat 模型走 OpenCode | `DEEPSEEK_API_KEY` |
+| Gemini 免费项目 | Google 官方 OpenAI 兼容 Chat | 工具调用由隔离 OpenCode 运行 | `GEMINI_FREE_API_KEY` |
 | Gemini | Google 官方 OpenAI 兼容 Chat，按能力选择 JSON 和 reasoning 参数 | 支持工具调用的兼容模型走 OpenCode | `GEMINI_API_KEY` |
 | 自定义 | 维护者指定 HTTPS Chat endpoint | 支持工具调用的兼容模型走 OpenCode | `CUSTOM_<NAME>_API_KEY` |
 | Anthropic Claude | Chat 兼容层，按模型验证功能 | OpenCode 可配置，真实兼容性待验证 | `ANTHROPIC_API_KEY` |

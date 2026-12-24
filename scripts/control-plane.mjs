@@ -75,7 +75,7 @@ export async function prepareRun(env, directory, call = workerCall) {
     ticket = normalizeTicket(raw);
   }
   const route = selectRoute(ticket);
-  const secret = stage => stage ? modelSettings(stage).provider.secret : '';
+  const secret = stage => mode === 'live' && stage ? modelSettings(stage).provider.secret : '';
   const run = { mode, jobId, state: route.status, claimed: mode === 'live', repairs: route.repairs?.length ?? 0,
     policyHash: activePolicyFingerprint, planSecret: secret(route.plan), codeSecret: secret(route.code),
     repairSecret: secret(route.repairs?.[0]), escalationSecret: secret(route.repairs?.[1]) };

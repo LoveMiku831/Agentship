@@ -20,6 +20,12 @@ export function providerUrl(provider, path) {
 
 export function providerRequest(provider, path, key, options = {}) {
   if (typeof key !== 'string' || !key.trim()) throw new Error('MODEL_SECRET_MISSING');
+  // Gemini's native directory is distinct from its OpenAI-compatible inference endpoint.
+  if (provider.kind === 'gemini' && path === 'models' && options.body === undefined) {
+    return (options.fetch ?? fetch)(new URL('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000'), {
+      method: 'GET', redirect: 'error', signal: options.signal, headers: { 'x-goog-api-key': key }
+    });
+  }
   return (options.fetch ?? fetch)(providerUrl(provider, path), {
     method: options.body === undefined ? 'GET' : 'POST', redirect: 'error', signal: options.signal,
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },

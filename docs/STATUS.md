@@ -1,6 +1,6 @@
 # 交付状态
 
-2026-12-24（悉尼）接入分支 `codex/v1-live-acceptance`，见 [维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3)。以下 M0–M8 为原实施阶段的历史记录，本轮以 S1–S4 为准。
+2026-12-24（悉尼），[维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3) 已人工合并。已验证的生产版本为 `86986f7286a81b78dcbc8e3680207dceaf1ccdcb`。以下 M0–M8 为原实施阶段的历史记录，本轮以 S1–S4 为准。
 
 | 里程碑 | 本地 | 外部 |
 | --- | --- | --- |
@@ -32,9 +32,9 @@
 
 | 阶段 | 当前状态 |
 | --- | --- |
-| S1 初始化 | `PASS_MOCK`。[main Runner](https://github.com/LoveMiku831/Agentship/actions/runs/49027169272) 通过。main 已要求 PR 与三项 CI 检查，禁止直接推送和强推。 |
-| S2 外部服务 | `PASS_LIVE` 限已回读的资源。Worker、D1 五项迁移、Cron 注册、认证账本、Pages 空项目、Linear 项目与验收单均已核实。接单及发布验收见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
-| S3 模型配置 | `PASS_LOCAL`。已按标准费率修正 GPT-5.4 的估算价格。新策略需在维护 PR 人工合并后与 Worker 同步。真实账户与工具调用仍为 `BLOCKED_EXTERNAL`。 |
-| S4 真实验收 | `BLOCKED_EXTERNAL`。没有付费授权。手动单仅预览，Linear 验收单未加 ai-ready。无产品 PR 和生产部署样本。 |
+| S1 初始化 | `PASS_MOCK`。[main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51362583604) 及 [手动 Mock](https://github.com/LoveMiku831/Agentship/actions/runs/51363266113) 成功。main 要求 PR 与三项 CI 检查。 |
+| S2 外部服务 | `PASS_LIVE`。真实 Linear 签名和 HTTP 200、D1 接单去重、范围拦截、自动评论、定时任务和 [Pages 自动发布](https://github.com/LoveMiku831/Agentship/actions/runs/51362583677) 已验证。详见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
+| S3 模型配置 | `PASS_LIVE` 限独立免费项目、模型目录与密钥名称核验。`PASS_LOCAL` 覆盖 Gemini 专用路由和工具调用转发。需在合并后同步 Worker。 |
+| S4 真实验收 | `BLOCKED_EXTERNAL`。仅授权 Gemini 免费层，正式产品任务等待审核后的策略发布。产品 PR、对应发布和 Done 回写需独立验证。 |
 
 恢复时先按 [接入清单](HUMAN_ACTIONS.md) 回查外部状态，再补录 [验收证据](ACCEPTANCE.md)。部署前核对 main 和 Worker 策略，保留人工合并门禁。

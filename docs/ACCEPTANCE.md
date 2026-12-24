@@ -1,6 +1,26 @@
 # 验收证据
 
-## 2026-12-24（悉尼）接入复验
+## 2026-12-24（悉尼）Gemini 免费项目
+
+- **PASS_LIVE**。AgentShip 独立项目在 Google AI Studio 标为免费层级，原生模型目录验证成功，GitHub 已回读专用密钥名称。Gemini 3.1 和 3.5 Flash-Lite 在核验时各有 15 RPM、250K TPM、500 RPD。额度以[当前项目](https://aistudio.google.com/rate-limit)为准。
+- **PASS_LOCAL / PASS_MOCK**。模型策略指纹 `71c5300f342e130f09a00083602829e0dbd05a524cb7b8c9dadf05cbfdf2028a`。所有活动阶段使用同一个免费项目。费率来源 URL 的片段符号在首次预检时被拒绝，改用官方定价页后通过。最终 `npm run check` 的 Vitest 3 项、Node 27 项通过，Linux 容器项交由 CI 运行。`npm run test:integration` 8/8、`npm run smoke:mock` 1/1、`npm run test:e2e` 3/3 及 `npm run models:check -- --static` 均退出 0。
+- **BLOCKED_EXTERNAL**。待人工合并模型配置后同步 Worker，验证受保护的 Mock、真实工具调用及产品交付。无付费授权。旧的常规项目密钥未用于推理。生产计费估算和账单实付需分别核对。
+
+## 2026-12-24（悉尼）人工合并后的生产复验
+
+[维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3) 已合并至 `86986f7286a81b78dcbc8e3680207dceaf1ccdcb`。以下为此次合并的历史结果。工单地址和凭据不进入公开仓库。
+
+| 场景 | 结果 | 证据 |
+| --- | --- | --- |
+| A04、A05 真实投递和去重 | PASS_LIVE | 无签名 POST 返回 401。真实产品单缺少 ai-ready，D1 记录 IGNORED，未建任务。独立越界单连续两次 PROCESSED，只有一个任务。撤下标签后被忽略。更新 Worker 后，再次修改无触发标签的测试单，观察到真实 Webhook 返回 HTTP 200，D1 新增一条 IGNORED。 |
+| A08 范围与通知 | PASS_LIVE | 越界单处于 NEEDS_REVIEW，错误码 SENSITIVE_SCOPE。D1 已通知状态一致，尝试次数 1。Linear 回读一条对应评论，无 run_id。已撤下触发标签并放回 Backlog。 |
+| A15、A16 发布基础设施 | PASS_LIVE | [手动基线发布](https://github.com/LoveMiku831/Agentship/actions/runs/51360712256) 95 秒。[合并后自动发布](https://github.com/LoveMiku831/Agentship/actions/runs/51362583677) 130 秒。两次 build、release 和 report 成功，D1 均为 DEPLOYED。两次生产 version.json 与各自完整 SHA 一致。线上导航、测验、375px 刷新持久化各 3/3，分别为 10.9 和 7.7 秒。 |
+| A17 认证及策略 | PASS_LIVE / PASS_MOCK | [main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51362583604) 154 秒。重新部署 Worker 后，[受保护的认证与策略检查](https://github.com/LoveMiku831/Agentship/actions/runs/51363266113/job/158688833027) 成功。[main 手动 Mock](https://github.com/LoveMiku831/Agentship/actions/runs/51363266113) 125 秒，模拟编码和验证成功，付费授权、发布 PR 及结算步骤跳过。 |
+| A12–A14、A18 及产品交付 | BLOCKED_EXTERNAL | 缺少付费授权和模型密钥。模型阶段 0，实付及估算均无样本，预留 0 美元，未知费用 0 笔、占额 0 美元。无模型 Token、推理耗时和产品通过率样本。尚需验证 Worker 触发真实开发、自动产品 PR 及 CI、人工合并、生产部署和工单 Done。 |
+
+合并门禁检查、main CI 和手动 Mock 跟踪、Worker 发布、HTTP 状态观察、D1 查询、两次生产健康检查和两次 Chromium 运行均退出 0。表中时间为工作流或测试时长。预算阻断、未知费用、异常恢复和部署失败仍使用下列离线证据。
+
+## 2026-12-24（悉尼）合并前的接入复验
 
 基线 `ec77246`，维护 [PR #3](https://github.com/LoveMiku831/Agentship/pull/3)，[代码提交 CI](https://github.com/LoveMiku831/Agentship/actions/runs/51357659329) 的 test、mock-result、opencode-boundary 三项必需检查均成功。actionlint 1.7.12、git diff --check 退出 0，增量凭据与私有工单标识扫描无匹配。下表所列本地命令与资源变更均退出 0。产品端到端验收仍未通过。
 

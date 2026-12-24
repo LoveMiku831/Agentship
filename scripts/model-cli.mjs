@@ -176,8 +176,10 @@ async function listModels(args) {
   const response = await providerRequest(provider, 'models', key, { signal: AbortSignal.timeout(12_000) });
   if (!response.ok) throw new Error(`MODEL_DISCOVERY_HTTP_${response.status}`);
   const result = await response.json();
-  if (!Array.isArray(result.data)) throw new Error('MODEL_DISCOVERY_FORMAT');
-  const ids = result.data.map(model => model?.id).filter(id => typeof id === 'string' && /^[a-z0-9][a-z0-9._:/-]{0,149}$/i.test(id));
+  const models = provider.kind === 'gemini' ? result.models : result.data;
+  if (!Array.isArray(models)) throw new Error('MODEL_DISCOVERY_FORMAT');
+  const ids = models.map(model => provider.kind === 'gemini' ? model?.name?.replace(/^models\//, '') : model?.id)
+    .filter(id => typeof id === 'string' && /^[a-z0-9][a-z0-9._:/-]{0,149}$/i.test(id));
   console.log(JSON.stringify({ provider: args[1], models: [...new Set(ids)].sort(),
     verification: 'catalog access only, inference and coding capability unverified' }, null, 2));
 }

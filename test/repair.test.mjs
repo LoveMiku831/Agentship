@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { policy } from '../scripts/ticket.mjs';
+import { selectRoute } from '../scripts/model-policy.mjs';
 import { checkQuality, repairAllowed } from '../scripts/quality.mjs';
 
 const ticket = { complexity: 'simple', risk: 'product', allowedScope: ['apps/microlearn/src/'] };
@@ -27,7 +27,7 @@ test('repeated business failure can escalate once and the second repair is a har
   assert.deepEqual(seen, ['lint', 'typecheck', 'test']);
   assert.equal(first.signature, repeated.signature);
   assert.notEqual(first.signature, failTest('a different heading', 3).signature);
-  const initial = { ...first, model: policy.models.cheap.id };
+  const initial = { ...first, model: selectRoute(ticket).code.model };
   assert.equal(repairAllowed(ticket, 'live', 1, initial), true);
   assert.equal(repairAllowed(ticket, 'live', 1, { ...initial, repeated: true }), false);
   assert.equal(repairAllowed(ticket, 'live', 2, { ...initial, repeated: true }), true);
