@@ -30,6 +30,11 @@ h2 { font-size: 1.2rem; line-height: 1.22; }
 .button:hover { background: #193e2c; }
 .button:disabled { background: #dce2d9; color: #405449; cursor: default; }
 .course-progress { background: #e5ece0; border: 1px solid #d3ddcf; border-radius: 14px; padding: 22px; }
+.recent { margin-bottom: 24px; padding: 22px; border: 1px solid var(--line); border-radius: 12px; }
+.recent h2 { font-size: 1rem; margin-bottom: 12px; }
+.recent ol { display: flex; gap: 12px; list-style: none; padding: 0; margin: 0; }
+.recent a { padding: 8px 12px; border-radius: 6px; background: #f0f0f0; text-decoration: none; font-size: 0.9rem; }
+.recent a:hover { background: #e0e0e0; }
 .course-progress h2 { font-size: 1rem; }
 .course-progress p { margin-block: 10px; color: #41564a; }
 .course-progress strong { color: var(--ink); font-size: 1.7rem; }

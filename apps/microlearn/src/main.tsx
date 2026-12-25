@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { i18n, lessonIds, lessons, units } from './content';
 import type { Lesson } from './content';
-import { markComplete, parseProgress, storageKey } from './progress';
+import { markComplete, parseProgress, parseRecent, storageKey, recentStorageKey, updateRecent } from './progress';
 import './styles.css';
 
 type Lang = 'en' | 'zh';
@@ -19,7 +19,15 @@ function initialProgress() {
   }
 }
 
-function Course({ completed, lang }: { completed: string[], lang: Lang }) {
+function initialRecent() {
+  try {
+    return parseRecent(localStorage.getItem(recentStorageKey), lessonIds);
+  } catch {
+    return [];
+  }
+}
+
+function Course({ completed, recent, lang }: { completed: string[], recent: string[], lang: Lang }) {
   const next = lessons.find(lesson => !completed.includes(lesson.id));
   const t = i18n[lang];
   return <>
@@ -36,6 +44,15 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
         <progress aria-label={t.progressLabel} max={lessons.length} value={completed.length} />
       </div>
     </section>
+    {recent.length > 0 && <section className="recent" aria-label="Recently visited">
+        <h2>Recently visited</h2>
+        <ol>
+          {recent.map(id => {
+            const lesson = lessons.find(l => l.id === id);
+            return lesson && <li key={id}><a href={`#${id}`}>{t.lessonTitle(lesson.title)}</a></li>;
+          })}
+        </ol>
+    </section>}
     <section className="units" aria-label={t.unitsLabel}>
       {units.map(unit => <article className="unit" key={unit.id}>
         <header>
@@ -104,6 +121,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
 function App() {
   const [active, setActive] = useState(currentLesson);
   const [completed, setCompleted] = useState(initialProgress);
+  const [recent, setRecent] = useState(initialRecent);
   const [storageError, setStorageError] = useState(false);
   const [lang, setLang] = useState<Lang>('en');
   const t = i18n[lang];
@@ -113,7 +131,11 @@ function App() {
   }, [lang, t]);
   useEffect(() => {
     const update = () => {
-      setActive(currentLesson());
+      const lessonId = currentLesson();
+      setActive(lessonId);
+      if (lessonId && lessonIds.has(lessonId)) {
+          setRecent(prev => updateRecent(prev, lessonId, lessonIds));
+      }
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', update);
@@ -126,6 +148,13 @@ function App() {
       setStorageError(true);
     }
   }, [completed]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(recentStorageKey, JSON.stringify(recent));
+    } catch {
+      setStorageError(true);
+    }
+  }, [recent]);
 
   const lesson = lessons.find(item => item.id === active);
   return <>
@@ -147,7 +176,7 @@ function App() {
         ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} lang={lang} />
         : active
           ? <section className="lesson"><h1>{t.lessonNotFound}</h1><a className="back" href="#">{t.backToCourse}</a></section>
-          : <Course completed={completed} lang={lang} />}
+          : <Course completed={completed} recent={recent} lang={lang} />}
     </main>
   </>;
 }
