@@ -48,7 +48,7 @@ export function dockerArguments({ cwd, folder, binary, name, uid, model }) {
     '--env', `AGENTSHIP_MODEL=agentship/${model.id}`, 'node:22-bookworm', 'node', '/tool/entry.mjs'];
 }
 
-function execute(args, name, timeout, diagnose) {
+function execute(args, name, timeout, diagnose, metrics) {
   return new Promise(resolveResult => {
     let pending = '';
     let failed = false;
@@ -74,6 +74,7 @@ function execute(args, name, timeout, diagnose) {
       for (const line of lines) {
         try {
           const event = JSON.parse(line);
+          if (event.type === 'tool_use') metrics?.tool(event.part?.state?.status);
           failed ||= event.type === 'error';
           if (diagnose && event.type === 'error') diagnostic = JSON.stringify(event.error ?? {}).slice(0, 2500);
           if (diagnose && event.type === 'tool_use' && toolEvents.length < 8) {
@@ -95,7 +96,7 @@ function execute(args, name, timeout, diagnose) {
   });
 }
 
-export async function runOpenCode({ cwd, promptPath, stage, key, binary, config, transport }) {
+export async function runOpenCode({ cwd, promptPath, stage, key, binary, config, transport, metrics }) {
   const { provider, model } = modelSettings(stage, config);
   if (stage.backend !== 'opencode' || provider.protocol !== 'chat' || !key) throw new Error('OPENCODE_CONFIGURATION');
   if (process.platform !== 'linux' || !binary) throw new Error('OPENCODE_ISOLATION_UNAVAILABLE');
@@ -107,7 +108,8 @@ export async function runOpenCode({ cwd, promptPath, stage, key, binary, config,
   const folder = await mkdtemp(join(tmpdir(), 'agentship-model-'));
   const name = `agentship-${randomUUID()}`;
   const deadline = AbortSignal.timeout(stage.timeoutMs);
-  const relay = createModelRelay({ key, provider, model, stage, transport, signal: deadline });
+  // Keep the diagnostic switch tied to the test transport, never the metrics wrapper.
+  const relay = createModelRelay({ key, provider, model, stage, transport: metrics?.wrap(transport) ?? transport, signal: deadline });
   try {
     await mkdir(folder, { recursive: true });
     const socket = join(folder, 'relay.sock');
@@ -117,7 +119,7 @@ export async function runOpenCode({ cwd, promptPath, stage, key, binary, config,
     await once(relay.server, 'listening');
     await chmod(socket, 0o600);
     const args = dockerArguments({ cwd: root, folder, binary: bin, name, uid: `${process.getuid()}:${process.getgid()}`, model });
-    const outcome = await execute(args, name, stage.timeoutMs, Boolean(transport));
+    const outcome = await execute(args, name, stage.timeoutMs, Boolean(transport), metrics);
     const failure = outcome.error && (relay.failure() ?? outcome.error);
     const usage = relay.usage();
     return { status: failure ? 'FAILED' : 'COMPLETED', model: stage.model, provider: stage.provider, backend: stage.backend,
