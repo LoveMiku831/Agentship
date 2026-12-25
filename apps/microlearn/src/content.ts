@@ -31,7 +31,11 @@ export const i18n = {
     backToCourse: '← Course overview',
     lessonNotFound: 'Lesson not found',
     savingError: 'This browser could not save your progress.',
-    brand: 'MicroLearn AI'
+    brand: 'MicroLearn AI',
+    bookmark: 'Bookmark',
+    bookmarked: 'Bookmarked',
+    savedLessons: 'Saved lessons',
+    emptySaved: 'No saved lessons yet.'
   },
   zh: {
     language: '语言',
@@ -192,7 +196,11 @@ export const i18n = {
     backToCourse: '← 课程概览',
     lessonNotFound: '未找到该课时',
     savingError: '此浏览器无法保存您的进度。',
-    brand: 'MicroLearn AI'
+    brand: 'MicroLearn AI',
+    bookmark: '收藏',
+    bookmarked: '已收藏',
+    savedLessons: '已收藏的课程',
+    emptySaved: '暂无收藏。'
   }
 };
 

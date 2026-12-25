@@ -34,6 +34,10 @@ h2 { font-size: 1.2rem; line-height: 1.22; }
 .course-progress p { margin-block: 10px; color: #41564a; }
 .course-progress strong { color: var(--ink); font-size: 1.7rem; }
 progress { display: block; width: 100%; height: 10px; accent-color: var(--green); }
+.saved { border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin-block-end: 48px; background: white; }
+.saved h2 { margin-block-end: 15px; }
+.saved ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.saved a { text-decoration: underline; text-underline-offset: 4px; color: var(--green); }
 .units { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-block-end: 48px; }
 .unit { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .unit header { padding: 22px 18px 16px; }
@@ -45,6 +49,9 @@ progress { display: block; width: 100%; height: 10px; accent-color: var(--green)
 .complete { color: var(--green); font-weight: 750; }
 .arrow { color: var(--muted); }
 .lesson { max-width: 710px; margin-inline: auto; padding-block: 34px 60px; }
+.lesson-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.bookmark-toggle { border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; background: white; color: var(--green); font-weight: 600; }
+.bookmark-toggle[aria-pressed="true"] { background: var(--green); color: white; }
 .back { text-underline-offset: 4px; color: var(--green); }
 .lesson-reading { margin-block: 30px; }
 .lesson-reading h1 { font-size: clamp(2.4rem, 5vw, 4.4rem); }
