@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { i18n, lessonIds, lessons, units } from './content';
+import { estimateReadingTime } from './reading';
 import type { Lesson } from './content';
 import { markComplete, parseProgress, storageKey } from './progress';
 import './styles.css';
@@ -70,7 +71,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
     <a className="back" href="#">{t.backToCourse}</a>
     <div className="lesson-reading">
       <p className="category">{unit ? t.unitTitle(unit.title) : ''}</p>
-      <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ {t.completed}</span>}</h1>
+      <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ {t.completed}</span>} <small className="reading-time">{t.readEstimate(estimateReadingTime(lesson.reading, lang))}</small></h1>
       <p>{t.lessonReading(lesson.reading)}</p>
     </div>
     <form onSubmit={event => {
