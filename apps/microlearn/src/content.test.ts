@@ -24,4 +24,6 @@ it('translates every course, lesson and quiz string without changing the English
 it('provides localized completion and language labels', () => {
   expect([i18n.en.completed, i18n.en.language]).toEqual(['Completed', 'Language']);
   expect([i18n.zh.completed, i18n.zh.language]).toEqual(['已完成', '语言']);
+  expect(i18n.en.unitCompleted(1, 4)).toBe('1 of 4 completed');
+  expect(i18n.zh.unitCompleted(1, 4)).toBe('已完成 1 / 4 节');
 });

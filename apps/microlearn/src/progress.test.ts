@@ -23,4 +23,10 @@ describe('course catalog and progress', () => {
     expect(parseProgress('{"version":2,"completed":["patterns"]}', lessonIds)).toEqual([]);
     expect(markComplete(markComplete([], 'patterns'), 'patterns')).toEqual(['patterns']);
   });
+
+  it('computes accurate unit completion counts', () => {
+    const completed = ['patterns', 'labels', 'tokens']; // 2 in unit 0, 1 in unit 1, 0 in unit 2
+    const counts = units.map(unit => unit.lessons.filter(l => completed.includes(l.id)).length);
+    expect(counts).toEqual([2, 1, 0]);
+  });
 });

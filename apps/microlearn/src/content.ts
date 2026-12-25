@@ -15,6 +15,7 @@ export const i18n = {
     start: 'Start first lesson',
     progress: 'Your progress',
     lessonsComplete: 'lessons complete',
+    unitCompleted: (count: number, total: number) => `${count} of ${total} completed`,
     unitTitle: (title: string) => title,
     unitDesc: (desc: string) => desc,
     lessonTitle: (title: string) => title,
@@ -45,6 +46,7 @@ export const i18n = {
     start: '开始第一课',
     progress: '学习进度',
     lessonsComplete: '节课已完成',
+    unitCompleted: (count: number, total: number) => `已完成 ${count} / ${total} 节`,
     unitTitle: (title: string) => ({
       'AI foundations': '人工智能基础',
       'Language models': '语言模型',

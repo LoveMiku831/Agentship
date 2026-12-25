@@ -40,6 +40,7 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
       {units.map(unit => <article className="unit" key={unit.id}>
         <header>
           <h2>{t.unitTitle(unit.title)}</h2>
+          <p className="unit-meta">{t.unitCompleted(unit.lessons.filter(l => completed.includes(l.id)).length, unit.lessons.length)}</p>
           <p>{t.unitDesc(unit.description)}</p>
         </header>
         <ol>
