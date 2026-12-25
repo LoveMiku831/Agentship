@@ -2,6 +2,18 @@ export type Question = { prompt: string; choices: string[]; answer: number; expl
 export type Lesson = { id: string; title: string; reading: string; questions: Question[] };
 type Unit = { id: string; title: string; description: string; lessons: Lesson[] };
 
+export function estimateReadingTime(text: string, lang: 'en' | 'zh'): number {
+  if (lang === 'en') {
+    const wpm = 200;
+    const words = text.trim().split(/\s+/).filter(w => w.length > 0).length;
+    return Math.max(1, Math.ceil(words / wpm));
+  } else {
+    const charsPerMin = 300;
+    const chars = text.replace(/\s+/g, '').length;
+    return Math.max(1, Math.ceil(chars / charsPerMin));
+  }
+}
+
 export const i18n = {
   en: {
     language: 'Language',
@@ -19,6 +31,7 @@ export const i18n = {
     unitDesc: (desc: string) => desc,
     lessonTitle: (title: string) => title,
     lessonReading: (reading: string) => reading,
+    minRead: (minutes: number) => `${minutes} min read`,
     questionsHeader: 'Check your understanding',
     questionPrompt: (prompt: string) => prompt,
     correctFeedback: 'Correct.',
@@ -83,6 +96,7 @@ export const i18n = {
       'Retries can help when a failure is temporary or repairable. Record the failure, set a maximum number of attempts and verify again after each change. Use a stable operation identifier when repeating an action that creates something.': '暂时性或可修复的故障适合重试。记录失败原因，设定尝试次数上限，每次修改后重新验证。重复执行创建操作时，沿用同一个操作标识，避免重复创建。',
       'Record enough information to explain what ran, whether it worked and what it cost. Reserve budget before starting paid work. If actual use is missing, keep the estimate visible until it can be reconciled.': '记录执行内容、结果和费用，以便事后核查。开始付费任务前先预留预算。如果缺少实际用量，保留估算值，等拿到数据再核对。'
     }[reading] || reading),
+    minRead: (minutes: number) => `预计阅读 ${minutes} 分钟`,
     questionsHeader: '随堂测验',
     questionPrompt: (prompt: string) => ({
       'What does a trained model use on new inputs?': '训练好的模型靠什么处理新输入？',

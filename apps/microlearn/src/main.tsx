@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { i18n, lessonIds, lessons, units } from './content';
+import { estimateReadingTime, i18n, lessonIds, lessons, units } from './content';
 import type { Lesson } from './content';
 import { markComplete, parseProgress, storageKey } from './progress';
 import './styles.css';
@@ -46,6 +46,7 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
           {unit.lessons.map(lesson => <li key={lesson.id}>
             <a href={`#${lesson.id}`}>
               <span>{t.lessonTitle(lesson.title)}</span>
+              <span className="reading-time">{t.minRead(estimateReadingTime(t.lessonReading(lesson.reading), lang))}</span>
               {completed.includes(lesson.id)
                 ? <span className="complete" aria-label={t.completed}>✓</span>
                 : <span className="arrow" aria-hidden="true">↗</span>}
@@ -71,6 +72,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
     <div className="lesson-reading">
       <p className="category">{unit ? t.unitTitle(unit.title) : ''}</p>
       <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ {t.completed}</span>}</h1>
+      <p className="reading-time">{t.minRead(estimateReadingTime(t.lessonReading(lesson.reading), lang))}</p>
       <p>{t.lessonReading(lesson.reading)}</p>
     </div>
     <form onSubmit={event => {
