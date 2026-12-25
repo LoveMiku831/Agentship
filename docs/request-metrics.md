@@ -9,3 +9,9 @@ The `end` event records total starts and counts observed completed/error tool ev
 Read token usage, reservations and estimated costs separately from the stage ledger. The request events contain no model text, request body, URL, key, tool name or error detail. A stage may include concurrent requests, and one incomplete usage response can leave the entire stage unpriced. Export only the numeric fields and fixed labels before Actions logs expire.
 
 Run `node --test test/request-metrics.test.mjs` for offline checks of concurrency, local rejection, redaction, 429 handling and missing usage.
+
+## Free Gemini input pacing
+
+The free OpenCode relay keeps the five-second minimum between starts. It also targets 210,000 input tokens per rolling 60 seconds in each stage, leaving headroom against the observed 250,000 TPM project quota. Pending requests have a provisional weight of one token per two UTF-8 payload bytes, rounded up. Reported input replaces this weight. Missing usage keeps the estimate for pacing only. An estimate above the target waits for an empty window. Quotas are shared and tokenization varies, so this cannot guarantee the absence of 429 responses. The stage deadline, stop-on-429 behavior, ledger and model policy remain in force.
+
+Pair every response with its original start even if the response arrived after the CLI ended. Flag late responses separately. Reject starts after the end marker and groups with missing responses. Use `node --test test/gemini-input-window.test.mjs test/opencode.test.mjs` to check the rolling window, concurrent wakeups and cancellation offline.
