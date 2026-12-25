@@ -63,11 +63,15 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
   const finished = Object.keys(answers).length === lesson.questions.length;
   const score = lesson.questions.filter((question, index) => answers[index] === question.answer).length;
   const next = lessons[lessons.indexOf(lesson) + 1];
+  const previous = lessons[lessons.indexOf(lesson) - 1];
   const unit = units.find(item => item.lessons.includes(lesson));
   const t = i18n[lang];
 
   return <article className="lesson">
-    <a className="back" href="#">{t.backToCourse}</a>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px' }}>
+      <a className="back" href="#">{t.backToCourse}</a>
+      {previous && <a className="back" href={`#${previous.id}`}>← {t.previousLesson}</a>}
+    </div>
     <div className="lesson-reading">
       <p className="category">{unit ? t.unitTitle(unit.title) : ''}</p>
       <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ {t.completed}</span>}</h1>
