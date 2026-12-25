@@ -3,6 +3,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { normalizeUsage, providerRequest, reasoningFields } from './providers.mjs';
+import { geminiInputWindow } from './gemini-input-window.mjs';
 
 const maxBytes = 4_000_000;
 export const relayKey = 'agentship-loopback';
@@ -88,9 +89,7 @@ function usageStream(contentType, provider, model, signatures, finish) {
 
 export function createModelRelay({ provider, model, stage, key, transport, signal }) {
   const signatures = provider.kind === 'gemini' ? new Map() : null;
-  // The free project allows 15 RPM. Share 12 starts/minute across tool and
-  // background requests in this stage, leaving headroom for adjacent stages.
-  let nextStart = 0;
+  const reserve = signatures && stage.provider === 'gemini-free' ? geminiInputWindow() : null;
   let requests = 0;
   let priced = 0;
   let failure = null;
@@ -107,25 +106,28 @@ export function createModelRelay({ provider, model, stage, key, transport, signa
         res.writeHead(400).end();
         return;
       }
-      if (signatures && stage.provider === 'gemini-free') {
-        // Recheck after waking: another waiting request may have taken this slot.
-        while (failure !== 'MODEL_HTTP_429' && nextStart > performance.now()) {
-          await delay(Math.ceil(nextStart - performance.now()), undefined, { signal });
-        }
-        if (res.destroyed) return;
-        signal?.throwIfAborted();
-        nextStart = performance.now() + 5000;
-      }
-      if (signatures && failure === 'MODEL_HTTP_429') {
-        res.writeHead(429).end();
-        return;
-      }
       if (signatures) restoreCalls(provided.messages, signatures);
       const body = { model: model.id, messages: provided.messages, ...reasoningFields(provider, model, stage.effort) };
       for (const field of ['stream', 'tools', 'tool_choice', 'temperature', 'top_p', 'max_tokens', 'max_completion_tokens']) {
         if (provided[field] !== undefined) body[field] = provided[field];
       }
       if (body.stream && model.capabilities.streamUsage === true) body.stream_options = { include_usage: true };
+      let slot;
+      if (reserve) {
+        const bytes = Buffer.byteLength(JSON.stringify(body));
+        // Recheck after waking since another waiting request may have started.
+        while (failure !== 'MODEL_HTTP_429') {
+          if (res.destroyed) return;
+          signal?.throwIfAborted();
+          slot = reserve(performance.now(), bytes);
+          if (!slot.wait) break;
+          await delay(Math.ceil(slot.wait), undefined, { signal });
+        }
+      }
+      if (signatures && failure === 'MODEL_HTTP_429') {
+        res.writeHead(429).end();
+        return;
+      }
       requests++;
       const response = await providerRequest(provider, 'chat/completions', key, { body, fetch: transport, signal });
       // Error bodies may contain account details. Only the status is relevant to the CLI.
@@ -139,6 +141,7 @@ export function createModelRelay({ provider, model, stage, key, transport, signa
       const contentType = response.headers.get('content-type') ?? 'application/json';
       res.writeHead(response.status, { 'content-type': contentType });
       await pipeline(Readable.fromWeb(response.body), usageStream(contentType, provider, model, signatures, usage => {
+        slot?.observe(usage?.input);
         if (!usage || usage.input > model.price.maxStandardInput) return;
         for (const name of Object.keys(total)) total[name] += usage[name];
         priced++;
