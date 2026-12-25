@@ -22,13 +22,16 @@ function initialProgress() {
 function Course({ completed, lang }: { completed: string[], lang: Lang }) {
   const next = lessons.find(lesson => !completed.includes(lesson.id));
   const t = i18n[lang];
+  const isAllCompleted = completed.length === lessons.length;
   return <>
     <section className="intro" aria-labelledby="course-title">
       <div>
         <p className="category">{t.category}</p>
         <h1 id="course-title">{t.course}</h1>
         <p className="intro-copy">{t.intro}</p>
-        {next && <a className="button" href={`#${next.id}`}>{completed.length ? t.continue : t.start} <span aria-hidden="true">→</span></a>}
+        {isAllCompleted
+          ? <p className="course-complete">{t.courseComplete}</p>
+          : next && <a className="button" href={`#${next.id}`}>{completed.length ? t.continue : t.start} <span aria-hidden="true">→</span></a>}
       </div>
       <div className="course-progress">
         <h2>{t.progress}</h2>

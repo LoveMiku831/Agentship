@@ -29,6 +29,7 @@ h2 { font-size: 1.2rem; line-height: 1.22; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 15px; border: 0; border-radius: 8px; padding: 12px 18px; background: var(--green); color: white; font: inherit; font-weight: 650; cursor: pointer; text-decoration: none; }
 .button:hover { background: #193e2c; }
 .button:disabled { background: #dce2d9; color: #405449; cursor: default; }
+.course-complete { font-weight: 750; color: var(--green); font-size: 1.2rem; }
 .course-progress { background: #e5ece0; border: 1px solid #d3ddcf; border-radius: 14px; padding: 22px; }
 .course-progress h2 { font-size: 1rem; }
 .course-progress p { margin-block: 10px; color: #41564a; }
