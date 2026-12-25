@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { i18n, lessonIds, lessons, units } from './content';
 import type { Lesson } from './content';
-import { markComplete, parseProgress, storageKey } from './progress';
+import { addMissedQuestion, markComplete, parsePractice, parseProgress, practiceKey, removeMissedQuestion, storageKey } from './progress';
 import './styles.css';
 
 type Lang = 'en' | 'zh';
@@ -19,7 +19,15 @@ function initialProgress() {
   }
 }
 
-function Course({ completed, lang }: { completed: string[], lang: Lang }) {
+function initialPractice() {
+  try {
+    return parsePractice(localStorage.getItem(practiceKey), lessonIds);
+  } catch {
+    return [];
+  }
+}
+
+function Course({ completed, practice, lang }: { completed: string[], practice: { lessonId: string; questionIndex: number }[], lang: Lang }) {
   const next = lessons.find(lesson => !completed.includes(lesson.id));
   const t = i18n[lang];
   return <>
@@ -35,6 +43,10 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
         <p><strong>{completed.length}</strong> / {lessons.length} {t.lessonsComplete}</p>
         <progress aria-label={t.progressLabel} max={lessons.length} value={completed.length} />
       </div>
+    </section>
+    <section className="practice" aria-label={t.practice}>
+        <h2>{t.practice}</h2>
+        {practice.length === 0 ? <p>{t.practiceEmpty}</p> : <a className="button" href="#practice">{t.practice} ({practice.length})</a>}
     </section>
     <section className="units" aria-label={t.unitsLabel}>
       {units.map(unit => <article className="unit" key={unit.id}>
@@ -57,7 +69,37 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
   </>;
 }
 
-function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson; onComplete: (id: string) => void; isCompleted: boolean, lang: Lang }) {
+function PracticePage({ practice, onCorrect, lang }: { practice: { lessonId: string; questionIndex: number }[], onCorrect: (id: string, index: number) => void, lang: Lang }) {
+    const item = practice[0];
+    const lesson = lessons.find(l => l.id === item.lessonId);
+    const question = lesson?.questions[item.questionIndex];
+    const [answer, setAnswer] = useState<number | undefined>();
+    const [showFeedback, setShowFeedback] = useState(false);
+    const t = i18n[lang];
+
+    if (!item || !lesson || !question) return <section className="lesson"><p>{t.practiceEmpty}</p><a className="back" href="#">{t.backToCourse}</a></section>;
+
+    return <article className="lesson">
+        <a className="back" href="#">{t.backToCourse}</a>
+        <h1>{t.practice}</h1>
+        <fieldset>
+            <legend>{t.questionPrompt(question.prompt)}</legend>
+            {question.choices.map((choice, index) => <label key={choice} className="choice">
+                <input type="radio" checked={answer === index} onChange={() => { setAnswer(index); setShowFeedback(false); }} disabled={showFeedback} />
+                {t.questionPrompt(choice)}
+            </label>)}
+        </fieldset>
+        {!showFeedback && <button className="button" onClick={() => {
+            setShowFeedback(true);
+            if (answer === question.answer) {
+                setTimeout(() => onCorrect(item.lessonId, item.questionIndex), 1000);
+            }
+        }} disabled={answer === undefined}>Submit</button>}
+        {showFeedback && <p role="status"><strong>{answer === question.answer ? t.correctFeedback : t.tryAgainFeedback}</strong> {t.questionPrompt(question.explanation)}</p>}
+    </article>;
+}
+
+function LessonPage({ lesson, onComplete, isCompleted, onMissed, lang }: { lesson: Lesson; onComplete: (id: string) => void; isCompleted: boolean, onMissed: (index: number) => void, lang: Lang }) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const finished = Object.keys(answers).length === lesson.questions.length;
@@ -78,6 +120,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
       if (!finished || submitted) return;
       setSubmitted(true);
       onComplete(lesson.id);
+      lesson.questions.forEach((q, i) => { if (answers[i] !== q.answer) onMissed(i); });
     }}>
       <h2>{t.questionsHeader}</h2>
       {lesson.questions.map((question, index) => <fieldset key={question.prompt}>
@@ -104,6 +147,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
 function App() {
   const [active, setActive] = useState(currentLesson);
   const [completed, setCompleted] = useState(initialProgress);
+  const [practice, setPractice] = useState(initialPractice);
   const [storageError, setStorageError] = useState(false);
   const [lang, setLang] = useState<Lang>('en');
   const t = i18n[lang];
@@ -126,6 +170,13 @@ function App() {
       setStorageError(true);
     }
   }, [completed]);
+  useEffect(() => {
+      try {
+          localStorage.setItem(practiceKey, JSON.stringify(practice));
+      } catch {
+          setStorageError(true);
+      }
+  }, [practice]);
 
   const lesson = lessons.find(item => item.id === active);
   return <>
@@ -143,11 +194,16 @@ function App() {
     </header>
     <main className="layout">
       {storageError && <p className="notice" role="status">{t.savingError}</p>}
-      {lesson
-        ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} lang={lang} />
+      {active === 'practice'
+        ? <PracticePage practice={practice} onCorrect={(id, index) => setPractice(p => removeMissedQuestion(p, id, index))} lang={lang} />
+        : lesson
+        ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)}
+            onComplete={id => setCompleted(previous => markComplete(previous, id))}
+            onMissed={index => setPractice(p => addMissedQuestion(p, lesson.id, index))}
+            lang={lang} />
         : active
           ? <section className="lesson"><h1>{t.lessonNotFound}</h1><a className="back" href="#">{t.backToCourse}</a></section>
-          : <Course completed={completed} lang={lang} />}
+          : <Course completed={completed} practice={practice} lang={lang} />}
     </main>
   </>;
 }

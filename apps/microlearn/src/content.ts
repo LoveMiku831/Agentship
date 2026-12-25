@@ -31,6 +31,8 @@ export const i18n = {
     backToCourse: '← Course overview',
     lessonNotFound: 'Lesson not found',
     savingError: 'This browser could not save your progress.',
+    practice: 'Practice missed questions',
+    practiceEmpty: 'No questions to practice.',
     brand: 'MicroLearn AI'
   },
   zh: {
@@ -192,6 +194,8 @@ export const i18n = {
     backToCourse: '← 课程概览',
     lessonNotFound: '未找到该课时',
     savingError: '此浏览器无法保存您的进度。',
+    practice: '练习错题',
+    practiceEmpty: '没有可练习的问题。',
     brand: 'MicroLearn AI'
   }
 };
