@@ -7,6 +7,8 @@ import { validJobId } from './ticket.mjs';
 import { identity, outputs, planRun, prepareRun, readJson, reserveStage, selectedStage, settleStage, workerCall, writeJson } from './control-plane.mjs';
 import { activePolicyFingerprint } from './model-policy.mjs';
 import { runOpenCode } from './opencode-runner.mjs';
+import { requestPlan } from './plan.mjs';
+import { requestMetrics } from './request-metrics.mjs';
 import { checkQuality, repairAllowed } from './quality.mjs';
 
 function inspectCandidate(cwd, patchPath, ticket) {
@@ -118,7 +120,16 @@ async function main() {
     return;
   }
   if (command === 'plan') {
-    const result = await planRun(env, directory);
+    const result = await planRun(env, directory, {
+      async planner(ticket, spec, key) {
+        const metrics = requestMetrics('plan', 1);
+        try {
+          return await requestPlan(ticket, spec, key, { fetch: metrics.wrap() });
+        } finally {
+          metrics.finish();
+        }
+      }
+    });
     outputs({ state: result.state, reason: result.reason ?? '', planned: result.planned ?? false });
     return;
   }
@@ -159,8 +170,9 @@ async function main() {
       await settleStage(env, run.jobId, stage, attempt, result.usage, result.usageSource);
       return;
     }
+    const metrics = requestMetrics(stage, attempt);
     const result = await runOpenCode({ cwd, promptPath: join(directory, 'prompt.md'), stage: spec,
-      key: env.MODEL_API_KEY, binary: env.OPENCODE_BIN });
+      key: env.MODEL_API_KEY, binary: env.OPENCODE_BIN, metrics }).finally(() => metrics.finish());
     writeJson(resolve(patchArg), { ...result, policyHash: activePolicyFingerprint });
     outputs({ completed: result.status === 'COMPLETED', execution: true, reason: result.failure ?? '' });
     console.log(JSON.stringify({ status: result.status, failure: result.failure }));
