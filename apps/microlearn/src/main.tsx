@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { i18n, lessonIds, lessons, units } from './content';
 import type { Lesson } from './content';
-import { markComplete, parseProgress, storageKey } from './progress';
+import { markComplete, parseProgress, storageKey as progressStorageKey } from './progress';
+import { parseBookmarks, storageKey as bookmarksStorageKey, toggleBookmark } from './bookmarks';
 import './styles.css';
 
 type Lang = 'en' | 'zh';
@@ -13,15 +14,25 @@ function currentLesson() {
 
 function initialProgress() {
   try {
-    return parseProgress(localStorage.getItem(storageKey), lessonIds);
+    return parseProgress(localStorage.getItem(progressStorageKey), lessonIds);
   } catch {
     return [];
   }
 }
 
-function Course({ completed, lang }: { completed: string[], lang: Lang }) {
+function initialBookmarks() {
+  try {
+    return parseBookmarks(localStorage.getItem(bookmarksStorageKey), lessonIds);
+  } catch {
+    return [];
+  }
+}
+
+function Course({ completed, bookmarks, lang }: { completed: string[], bookmarks: string[], lang: Lang }) {
   const next = lessons.find(lesson => !completed.includes(lesson.id));
   const t = i18n[lang];
+  const savedLessons = lessons.filter(lesson => bookmarks.includes(lesson.id));
+
   return <>
     <section className="intro" aria-labelledby="course-title">
       <div>
@@ -35,6 +46,18 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
         <p><strong>{completed.length}</strong> / {lessons.length} {t.lessonsComplete}</p>
         <progress aria-label={t.progressLabel} max={lessons.length} value={completed.length} />
       </div>
+    </section>
+    <section className="saved" aria-label={t.savedLessons}>
+      <h2>{t.savedLessons}</h2>
+      {savedLessons.length > 0 ? (
+        <ol>
+          {savedLessons.map(lesson => <li key={lesson.id}>
+            <a href={`#${lesson.id}`}>{t.lessonTitle(lesson.title)}</a>
+          </li>)}
+        </ol>
+      ) : (
+        <p>{t.emptySaved}</p>
+      )}
     </section>
     <section className="units" aria-label={t.unitsLabel}>
       {units.map(unit => <article className="unit" key={unit.id}>
@@ -57,7 +80,7 @@ function Course({ completed, lang }: { completed: string[], lang: Lang }) {
   </>;
 }
 
-function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson; onComplete: (id: string) => void; isCompleted: boolean, lang: Lang }) {
+function LessonPage({ lesson, onComplete, isCompleted, bookmarks, onToggleBookmark, lang }: { lesson: Lesson; onComplete: (id: string) => void; isCompleted: boolean, bookmarks: string[], onToggleBookmark: () => void, lang: Lang }) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const finished = Object.keys(answers).length === lesson.questions.length;
@@ -65,9 +88,15 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
   const next = lessons[lessons.indexOf(lesson) + 1];
   const unit = units.find(item => item.lessons.includes(lesson));
   const t = i18n[lang];
+  const isBookmarked = bookmarks.includes(lesson.id);
 
   return <article className="lesson">
-    <a className="back" href="#">{t.backToCourse}</a>
+    <div className="lesson-header">
+      <a className="back" href="#">{t.backToCourse}</a>
+      <button className="bookmark-toggle" aria-pressed={isBookmarked} onClick={onToggleBookmark}>
+        {isBookmarked ? t.bookmarked : t.bookmark}
+      </button>
+    </div>
     <div className="lesson-reading">
       <p className="category">{unit ? t.unitTitle(unit.title) : ''}</p>
       <h1>{t.lessonTitle(lesson.title)} {isCompleted && <span className="complete">✓ {t.completed}</span>}</h1>
@@ -104,6 +133,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
 function App() {
   const [active, setActive] = useState(currentLesson);
   const [completed, setCompleted] = useState(initialProgress);
+  const [bookmarks, setBookmarks] = useState(initialBookmarks);
   const [storageError, setStorageError] = useState(false);
   const [lang, setLang] = useState<Lang>('en');
   const t = i18n[lang];
@@ -121,11 +151,19 @@ function App() {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ version: 1, completed }));
+      localStorage.setItem(progressStorageKey, JSON.stringify({ version: 1, completed }));
     } catch {
       setStorageError(true);
     }
   }, [completed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(bookmarksStorageKey, JSON.stringify(bookmarks));
+    } catch {
+      setStorageError(true);
+    }
+  }, [bookmarks]);
 
   const lesson = lessons.find(item => item.id === active);
   return <>
@@ -144,10 +182,10 @@ function App() {
     <main className="layout">
       {storageError && <p className="notice" role="status">{t.savingError}</p>}
       {lesson
-        ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} lang={lang} />
+        ? <LessonPage key={lesson.id} lesson={lesson} isCompleted={completed.includes(lesson.id)} onComplete={id => setCompleted(previous => markComplete(previous, id))} bookmarks={bookmarks} onToggleBookmark={() => setBookmarks(previous => toggleBookmark(previous, lesson.id))} lang={lang} />
         : active
           ? <section className="lesson"><h1>{t.lessonNotFound}</h1><a className="back" href="#">{t.backToCourse}</a></section>
-          : <Course completed={completed} lang={lang} />}
+          : <Course completed={completed} bookmarks={bookmarks} lang={lang} />}
     </main>
   </>;
 }
