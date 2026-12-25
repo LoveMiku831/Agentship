@@ -202,7 +202,7 @@ function question(prompt: string, correct: string, alternate: string, explanatio
 
 export const units: Unit[] = [
   {
-    id: 'foundations', title: 'AI foundations', description: 'Understand what models learn and where they fail.',
+    id: 'foundations', title: 'Foundations of AI', description: 'Understand what models learn and where they fail.',
     lessons: [
       {
         id: 'patterns', title: 'Learning from examples',
