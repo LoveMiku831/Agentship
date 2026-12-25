@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lessonIds, lessons, units } from './content';
-import { markComplete, parseProgress } from './progress';
+import { markComplete, parseProgress, parseRecent, updateRecent } from './progress';
 
 describe('course catalog and progress', () => {
   it('contains three complete units with unique, stable identifiers', () => {
@@ -22,5 +22,12 @@ describe('course catalog and progress', () => {
     expect(parseProgress('{', lessonIds)).toEqual([]);
     expect(parseProgress('{"version":2,"completed":["patterns"]}', lessonIds)).toEqual([]);
     expect(markComplete(markComplete([], 'patterns'), 'patterns')).toEqual(['patterns']);
+  });
+  it('manages recently visited lessons', () => {
+    expect(parseRecent(null, lessonIds)).toEqual([]);
+    expect(parseRecent(JSON.stringify(['patterns', 'labels', 'metrics', 'tokens']), lessonIds)).toEqual(['patterns', 'labels', 'metrics']);
+    expect(updateRecent(['patterns'], 'labels', lessonIds)).toEqual(['labels', 'patterns']);
+    expect(updateRecent(['patterns', 'labels'], 'patterns', lessonIds)).toEqual(['patterns', 'labels']);
+    expect(updateRecent(['patterns', 'labels', 'metrics'], 'tokens', lessonIds)).toEqual(['tokens', 'patterns', 'labels']);
   });
 });

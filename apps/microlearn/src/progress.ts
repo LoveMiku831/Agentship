@@ -1,4 +1,5 @@
 export const storageKey = 'microlearn-progress';
+export const recentStorageKey = 'microlearn-recent';
 
 export function parseProgress(raw: string | null, validIds: ReadonlySet<string>): string[] {
   try {
@@ -15,6 +16,23 @@ export function parseProgress(raw: string | null, validIds: ReadonlySet<string>)
   }
 }
 
+export function parseRecent(raw: string | null, validIds: ReadonlySet<string>): string[] {
+  try {
+    const data: unknown = JSON.parse(raw ?? 'null');
+    return Array.isArray(data)
+      ? [...new Set(data.filter((id): id is string => typeof id === 'string' && validIds.has(id)))].slice(0, 3)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function markComplete(completed: string[], id: string) {
   return completed.includes(id) ? completed : [...completed, id];
+}
+
+export function updateRecent(recent: string[], id: string, validIds: ReadonlySet<string>) {
+  if (!validIds.has(id)) return recent;
+  const filtered = recent.filter(r => r !== id);
+  return [id, ...filtered].slice(0, 3);
 }
