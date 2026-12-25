@@ -1,4 +1,5 @@
 export const storageKey = 'microlearn-progress';
+export const languageKey = 'microlearn-language';
 
 export function parseProgress(raw: string | null, validIds: ReadonlySet<string>): string[] {
   try {

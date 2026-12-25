@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { i18n, lessonIds, lessons, units } from './content';
 import type { Lesson } from './content';
-import { markComplete, parseProgress, storageKey } from './progress';
+import { markComplete, parseProgress, storageKey, languageKey } from './progress';
 import './styles.css';
 
 type Lang = 'en' | 'zh';
@@ -101,12 +101,30 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
   </article>;
 }
 
+function initialLang(): Lang {
+  try {
+    const saved = localStorage.getItem(languageKey);
+    return saved === 'zh' ? 'zh' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 function App() {
   const [active, setActive] = useState(currentLesson);
   const [completed, setCompleted] = useState(initialProgress);
   const [storageError, setStorageError] = useState(false);
-  const [lang, setLang] = useState<Lang>('en');
+  const [lang, setLang] = useState<Lang>(initialLang);
   const t = i18n[lang];
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(languageKey, lang);
+    } catch {
+      // Ignore
+    }
+  }, [lang]);
+
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
     document.title = `${t.brand} — ${t.unitTitle(units[0].title)}`;
