@@ -44,6 +44,7 @@ progress { display: block; width: 100%; height: 10px; accent-color: var(--green)
 .unit li:last-child a { border-radius: 0 0 12px 12px; }
 .complete { color: var(--green); font-weight: 750; }
 .arrow { color: var(--muted); }
+.reading-time { color: var(--muted); font-size: 0.85rem; }
 .lesson { max-width: 710px; margin-inline: auto; padding-block: 34px 60px; }
 .back { text-underline-offset: 4px; color: var(--green); }
 .lesson-reading { margin-block: 30px; }
