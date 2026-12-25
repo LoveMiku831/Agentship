@@ -79,7 +79,7 @@ function LessonPage({ lesson, onComplete, isCompleted, lang }: { lesson: Lesson;
       setSubmitted(true);
       onComplete(lesson.id);
     }}>
-      <h2>{t.questionsHeader}</h2>
+      <h2>{t.questionsHeader} <small aria-live="polite">{t.questionsCount(Object.keys(answers).length, lesson.questions.length)}</small></h2>
       {lesson.questions.map((question, index) => <fieldset key={question.prompt}>
         <legend>{t.questionPrompt(question.prompt)}</legend>
         {question.choices.map((choice, answer) => <label className="choice" key={choice}>

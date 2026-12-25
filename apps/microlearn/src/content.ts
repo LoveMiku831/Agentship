@@ -20,6 +20,7 @@ export const i18n = {
     lessonTitle: (title: string) => title,
     lessonReading: (reading: string) => reading,
     questionsHeader: 'Check your understanding',
+    questionsCount: (answered: number, total: number) => `${answered} of ${total} answered`,
     questionPrompt: (prompt: string) => prompt,
     correctFeedback: 'Correct.',
     tryAgainFeedback: 'Try again.',
@@ -84,6 +85,7 @@ export const i18n = {
       'Record enough information to explain what ran, whether it worked and what it cost. Reserve budget before starting paid work. If actual use is missing, keep the estimate visible until it can be reconciled.': '记录执行内容、结果和费用，以便事后核查。开始付费任务前先预留预算。如果缺少实际用量，保留估算值，等拿到数据再核对。'
     }[reading] || reading),
     questionsHeader: '随堂测验',
+    questionsCount: (answered: number, total: number) => `已答 ${answered} / ${total} 题`,
     questionPrompt: (prompt: string) => ({
       'What does a trained model use on new inputs?': '训练好的模型靠什么处理新输入？',
       'Patterns learned from examples': '从示例中学到的模式',
