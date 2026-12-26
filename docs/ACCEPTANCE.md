@@ -1,12 +1,52 @@
 # 验收证据
 
-## 2026-12-24（悉尼）Gemini 免费项目
+## 2026-12-24（悉尼）真实产品验收
+
+[PR #4](https://github.com/LoveMiku831/Agentship/pull/4) 经人工合并后，[main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51501707114) 成功。Worker 与 main 的策略指纹一致，已核实健康检查和 5 分钟定时器。[Pages](https://github.com/LoveMiku831/Agentship/actions/runs/51501707016) 版本、D1 回调和生产 Chromium 3/3 通过。受保护的 [手动 Mock](https://github.com/LoveMiku831/Agentship/actions/runs/51502239510) 为 **PASS_MOCK**，其中认证与策略核验使用真实账本。
+
+[手动首单](https://github.com/LoveMiku831/Agentship/actions/runs/51502531392) 遇到 Gemini 429，保留 **FAILED**，退出 1。未创建 PR，无自动修复。D1 记录 221.992 秒，阶段用量不完整，0.10 美元记作未知占额。[PR #5](https://github.com/LoveMiku831/Agentship/pull/5) 给免费项目的同一编码阶段增加 5 秒请求间隔，保留超时与 429 停止机制。[修复 CI](https://github.com/LoveMiku831/Agentship/actions/runs/51503525184)、[合并后 CI](https://github.com/LoveMiku831/Agentship/actions/runs/51504241579) 和 [Pages](https://github.com/LoveMiku831/Agentship/actions/runs/51504241551) 通过。
+
+**PASS_LOCAL / PASS_MOCK**。限流、截止取消、工具签名和完整用量用离线响应验证。`npm run check` 通过 3 个 Vitest 和 28 个 Node 用例，Linux 容器专项由 CI 运行。`npm run test:integration` 8/8、`npm run smoke:mock` 1/1、`npm run test:e2e` 3/3 及 `git diff --check` 均退出 0。预算阻断、未知占额、异常恢复、质量失败后的修复和部署失败均使用隔离样本。
+
+### 工单和运行结果
+
+下表为 D1 中的执行时长与用量记录。输入已含缓存读取。金额是按[标准费率](https://ai.google.dev/gemini-api/docs/pricing)折算的美元估算，免费项目未启用结算。仅批准运行已审查提交的 CI，保留人工合并。
+
+| 结果与工单 | 自动候选和必需检查 | 输入 / 其中缓存 / 输出 | 估算 USD | 秒 |
+| --- | --- | --- | ---: | ---: |
+| FAILED · [手动标题首次运行](https://github.com/LoveMiku831/Agentship/actions/runs/51502531392) | Gemini 429，停止请求 | 不完整 | 未知 | 221.992 |
+| PASS_LIVE · [手动标题复验](https://github.com/LoveMiku831/Agentship/actions/runs/51504821205) | [#6](https://github.com/LoveMiku831/Agentship/pull/6) · [CI](https://github.com/LoveMiku831/Agentship/actions/runs/51505256347) | 47,540 / 26,397 / 236 | 0.006300 | 184.370 |
+| PASS_LIVE · [Linear 重访进度](https://github.com/LoveMiku831/Agentship/actions/runs/51505366708) | [#7](https://github.com/LoveMiku831/Agentship/pull/7) · [CI](https://github.com/LoveMiku831/Agentship/actions/runs/51505877541) | 169,945 / 128,017 / 1,086 | 0.015312 | 206.911 |
+| FAILED · [跨文件首次运行](https://github.com/LoveMiku831/Agentship/actions/runs/51506919685) | 首轮验证通过，发布时 main 已变更。STALE_BASE 阻断，退出 1 | 124,153 / 72,917 / 1,767 | 0.017553 | 217.448 |
+| PASS_LIVE · [跨文件复验](https://github.com/LoveMiku831/Agentship/actions/runs/51507818827) | [#8](https://github.com/LoveMiku831/Agentship/pull/8) · [CI](https://github.com/LoveMiku831/Agentship/actions/runs/51508400528) | 184,537 / 58,626 / 2,326 | 0.036685 | 238.503 |
+
+跨文件首次运行使用合并前的基线，发布时因 #7 已合并而停止。D1 中为 WORKFLOW_FAILED，发布日志确认 STALE_BASE。基于更新后的 main 重新派发，#8 在 `progress.ts` 新增 `getProgressNote`，修改 `main.tsx` 并补充 `progress.test.ts`。独立 Chromium 实测课程与课节视图的 0/12、1/12、刷新、未完成、重做和手机布局，退出 0。#6、#8 是开放候选，未计入上线样本。
+
+### 人工合并与生产复验
+
+用户审核并合并 [#7](https://github.com/LoveMiku831/Agentship/pull/7)。[main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51507341959) 和 [Pages 工作流](https://github.com/LoveMiku831/Agentship/actions/runs/51507341866) 均成功。[生产站](https://agentship-microlearn.pages.dev) 的 [version.json](https://agentship-microlearn.pages.dev/version.json) 在核验时为 `f9bb78ad6043439fbf6adca9afd999e8e297d49c`，与合并和发布 SHA 一致。生产 Chromium 3/3 通过，另在 375px 窗口完成第一课、返回重访、刷新、重复答题并前往未完成课程。标记仅在已完成课节出现，课程进度仍为 1/12，退出 0。
+
+#6 改动的首单元标题、原有四节课的顺序和导航已在独立候选上验证。#7 只调整了 `main.tsx` 中的 `App` 和 `LessonPage`，沿用已有进度数据。
+
+**PASS_LIVE**。同一张 Linear 工单由 Todo + ai-ready 触发。接单和派发各 1 次，Worker 自动写回 PR_OPEN、MERGED、DEPLOYED 和上线链接。核对 D1 任务与回写状态均为 DEPLOYED，Linear 已转 Done。Pages 流程结束约 9 分 25 秒后，定时任务核对完成。
+
+### 费用和样本口径
+
+- 3 张产品工单共启动 5 次真实运行，包含上述两次失败。运行到补丁检查的 4 次全部首轮通过，`first_pass_rate` 为 4/4。按实际创建 PR 计为 3/5。两项指标分开统计。D1 从接单到报告平均 213.845 秒，不含人工审核、PR CI 和部署。修复与越界的离线样本不计入分母。
+- 7 个模型阶段中 6 个有完整用量，合计输入 526,175（其中读取缓存 285,957），输出 5,415 Token。Gemini 3.1 Flash-Lite 经隔离 OpenCode 编码，3.5 Flash-Lite 负责两次规划。跨文件首次规划和复验的输入 / 输出分别为 332 / 253、330 / 236，估价 0.000733 和 0.000689 美元。其余已计量的输入输出来自编码。
+- 已知估算合计 0.075850 美元，含未发布的跨文件首次运行。阶段初始预留累计 1.16 美元，当前进行中预留为 0，未知 1 笔保留 0.10 美元，预算消耗口径为 0.175850 美元。429 对应的阶段未补造用量。模型调用使用独立免费层，未发起付费调用。账本没有 `actual` 账单记录。
+- `accepted_PR_count` 为 1。按 1 张已合并产品 PR 分摊所有运行，已知估算部分为 0.075850 美元，另有 1 笔未知。完整 `cost_per_accepted_PR` 缺少账单实付和未知阶段的可靠数据。
+- 自配置 PR #4 合并后，用户进行了 1 次限流修复合并和 1 次产品合并。维护者核对候选差异后批准 3 次只读 CI，针对限流和过期基线各重新派发 1 次。无需手改产品代码、账本或 Linear 最终状态。
+
+以下按时间保留旧版本接入记录，外部状态以本节为准。
+
+## 2026-12-24（悉尼）Gemini 免费项目合并前记录
 
 - **PASS_LIVE**。AgentShip 独立项目在 Google AI Studio 标为免费层级，原生模型目录验证成功，GitHub 已回读专用密钥名称。Gemini 3.1 和 3.5 Flash-Lite 在核验时各有 15 RPM、250K TPM、500 RPD。额度以[当前项目](https://aistudio.google.com/rate-limit)为准。
 - **PASS_LOCAL / PASS_MOCK**。模型策略指纹 `71c5300f342e130f09a00083602829e0dbd05a524cb7b8c9dadf05cbfdf2028a`。所有活动阶段使用同一个免费项目。费率来源 URL 的片段符号在首次预检时被拒绝，改用官方定价页后通过。最终 `npm run check` 的 Vitest 3 项、Node 27 项通过，Linux 容器项交由 CI 运行。`npm run test:integration` 8/8、`npm run smoke:mock` 1/1、`npm run test:e2e` 3/3 及 `npm run models:check -- --static` 均退出 0。
-- **BLOCKED_EXTERNAL**。待人工合并模型配置后同步 Worker，验证受保护的 Mock、真实工具调用及产品交付。无付费授权。旧的常规项目密钥未用于推理。生产计费估算和账单实付需分别核对。
+- 合并前曾受外部配置阻塞。#4、#5 已解除免费层验收阻塞，其他供应商的付费调用仍未经授权。
 
-## 2026-12-24（悉尼）人工合并后的生产复验
+## 2026-12-24（悉尼）维护 PR #3 合并后的历史复验
 
 [维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3) 已合并至 `86986f7286a81b78dcbc8e3680207dceaf1ccdcb`。以下为此次合并的历史结果。工单地址和凭据不进入公开仓库。
 
@@ -72,9 +112,9 @@
 
 | 工单 | 离线证据 | 真实产品 PR |
 | --- | --- | --- |
-| 首单元标题 | simple 路由与 Git 发布 fixture | 待执行 manual-title |
-| 重访课程显示完成状态 | Chromium 验证进度与刷新，D1 验接单 | 待执行 linear-progress |
-| 两处视图显示进度 | medium 跨文件模拟计划、编写和验收 | 待执行 manual-plan，需小额授权 |
+| 首单元标题 | simple 路由与 Git 发布 fixture | [PASS_LIVE · #6](https://github.com/LoveMiku831/Agentship/pull/6) |
+| 重访课程显示完成状态 | Chromium 验证进度与刷新，D1 验接单 | [PASS_LIVE · #7](https://github.com/LoveMiku831/Agentship/pull/7) |
+| 两处视图显示进度 | medium 跨文件模拟计划、编写和验收 | [PASS_LIVE · #8](https://github.com/LoveMiku831/Agentship/pull/8) |
 | 业务断言失败后修复 | 原 base 补丁修复 fixture | 离线验收通过 |
 | 越界访问工作流 | scope 拒绝并保持零发布 | 离线验收通过 |
 

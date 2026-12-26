@@ -1,6 +1,6 @@
 # 交付状态
 
-2026-12-24（悉尼），[维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3) 已人工合并。已验证的生产版本为 `86986f7286a81b78dcbc8e3680207dceaf1ccdcb`。以下 M0–M8 为原实施阶段的历史记录，本轮以 S1–S4 为准。
+2026-12-24（悉尼），本次核验的生产提交为 [`f9bb78a`](https://github.com/LoveMiku831/Agentship/commit/f9bb78ad6043439fbf6adca9afd999e8e297d49c)。当前结果见 S1–S4 和 [验收记录](ACCEPTANCE.md)。M0–M8 保留原实施阶段的历史结果。
 
 | 里程碑 | 本地 | 外部 |
 | --- | --- | --- |
@@ -32,9 +32,9 @@
 
 | 阶段 | 当前状态 |
 | --- | --- |
-| S1 初始化 | `PASS_MOCK`。[main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51362583604) 及 [手动 Mock](https://github.com/LoveMiku831/Agentship/actions/runs/51363266113) 成功。main 要求 PR 与三项 CI 检查。 |
-| S2 外部服务 | `PASS_LIVE`。真实 Linear 签名和 HTTP 200、D1 接单去重、范围拦截、自动评论、定时任务和 [Pages 自动发布](https://github.com/LoveMiku831/Agentship/actions/runs/51362583677) 已验证。详见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
-| S3 模型配置 | `PASS_LIVE` 限独立免费项目、模型目录与密钥名称核验。`PASS_LOCAL` 覆盖 Gemini 专用路由和工具调用转发。需在合并后同步 Worker。 |
-| S4 真实验收 | `BLOCKED_EXTERNAL`。仅授权 Gemini 免费层，正式产品任务等待审核后的策略发布。产品 PR、对应发布和 Done 回写需独立验证。 |
+| S1 初始化 | `PASS_MOCK`。[main CI](https://github.com/LoveMiku831/Agentship/actions/runs/51507341959) 及 [手动 Mock](https://github.com/LoveMiku831/Agentship/actions/runs/51502239510) 成功。main 要求 PR 与三项 CI 检查。 |
+| S2 外部服务 | `PASS_LIVE`。真实 Linear 签名和 HTTP 200、D1 接单去重、范围拦截、自动评论、定时任务和 [Pages 自动发布](https://github.com/LoveMiku831/Agentship/actions/runs/51507341866) 已验证。详见 [外部预检](delivery/EXTERNAL_SETUP.md)。 |
+| S3 模型配置 | PASS_LIVE · 已核对 Worker 与 main 策略。独立免费项目的 Gemini 3.1 Flash-Lite 完成真实编码，3.5 Flash-Lite 完成规划。无付费回退。 |
+| S4 真实验收 | PASS_LIVE · 用户合并 #7 后，Pages 发布并通过生产复验，Worker 自动回写部署链接，将工单转到 Done。 [手动](https://github.com/LoveMiku831/Agentship/pull/6) 与 [Linear](https://github.com/LoveMiku831/Agentship/pull/7) 真实候选和 CI 通过。 |
 
-恢复时先按 [接入清单](HUMAN_ACTIONS.md) 回查外部状态，再补录 [验收证据](ACCEPTANCE.md)。部署前核对 main 和 Worker 策略，保留人工合并门禁。
+[日常工单与人工审核](HUMAN_ACTIONS.md) · [实测用量与发布证据](ACCEPTANCE.md)

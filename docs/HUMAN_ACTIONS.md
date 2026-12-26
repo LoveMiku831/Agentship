@@ -1,9 +1,30 @@
-# 人工操作
+# 日常接单和人工审核
 
-2026-12-24（悉尼）已人工合并 [维护 PR #3](https://github.com/LoveMiku831/Agentship/pull/3)。已从新 main 发布 Worker 并验证真实 Linear 投递、自动评论、认证账本、模型策略指纹与 Pages 自动部署。已有凭据和资源请复用。[外部状态](delivery/EXTERNAL_SETUP.md)
+## 在 Linear 发起开发
 
-1. 已配置 AgentShip 专用 Gemini 免费项目。只允许免费层执行，不启用结算。保留原有重访进度工单的 Todo 与 ai-simple，等待审核后的模型策略在 main 和 Worker 上同步。
-2. 由维护者复核免费层和策略指纹，运行 main 手动 Mock，再执行 manual-title 和已有 Linear 产品单。工单只写可公开内容。遇到账单、未知费用或配额问题时先停单核实。只有经过单独授权才能启用付费项目。
-3. 用户审核通过 CI 的产品 PR，优先人工合并能验证 Linear 回写的候选。维护者跟踪 main CI、Pages、生产版本、工单 Done 和 D1 最终状态。没有该记录时核心闭环保持 BLOCKED_EXTERNAL。
+1. 在 LM 团队的 AgentShip 项目创建工单。标题描述用户能看到的改变。正文按下面四个二级标题填写。项目仓库公开，需求和代码会进入 Gemini 免费项目，只提交可以公开的内容。
+2. 只选一个复杂度标签。单处小改动选 `ai-simple`，需要规划的跨文件改动选 `ai-medium`，较大任务选 `ai-complex`。待需求确认后，把状态设为 `Todo` 并添加 `ai-ready`。两者同时满足才会接单。
+3. 在评论查看运行和 PR 链接。Worker 定时核对状态，回写可能晚几分钟。出现失败先查看错误码、用量和预算，避免反复添加标签。遇到 429 或未知费用先核实项目额度与账本。不得切到付费项目继续执行。
 
-具体参数和验证命令见 [配置与继续验收](setup.md)。
+```markdown
+## Goal
+Show the current lesson number beside the lesson title.
+
+## Scope
+apps/microlearn/src/
+
+## Acceptance
+- The first lesson shows 1 of 12, the last shows 12 of 12.
+- Opening another lesson updates the number. Quiz progress is unchanged.
+
+## Constraints
+Use existing lesson data. Keep storage keys and dependencies unchanged.
+```
+
+## 审核与发布
+
+- 核对候选的提交和差异。由 GitHub Actions 创建的 PR 可能需要 [批准运行工作流](https://docs.github.com/en/actions/concepts/security/github_token)。确认只涉及产品源码，且 CI 仍只读，再点 `Approve workflows to run`。这一步只启动 CI。
+- `test`、`mock-result`、`opencode-boundary` 全部通过后，复核工单验收条件和页面行为。只由用户决定是否合并。若分支落后，更新后重新核对检查。
+- 合并后跟踪 main CI 和 Pages 发布。打开 [生产站](https://agentship-microlearn.pages.dev) 核验功能，比对 [版本](https://agentship-microlearn.pages.dev/version.json) 与实际发布提交。确认 D1 为 `DEPLOYED`、Linear 有部署链接且已转 `Done`。工单若已离开 Todo，系统不会强制覆盖其状态。
+
+[运行配置与诊断](setup.md) · [外部状态](delivery/EXTERNAL_SETUP.md) · [验收记录](ACCEPTANCE.md)
